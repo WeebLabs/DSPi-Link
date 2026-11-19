@@ -1,7 +1,7 @@
 # Firmware command registry
 
 Copies of two files from the DSPi firmware repository, taken at commit
-`4eea7df` (firmware 1.1.7 beta 1, 2026-11-17):
+`103ba37` (firmware 1.1.7 beta 1 with the pin availability queries, 2026-11-18):
 
 | File | Firmware path | What it is |
 |------|---------------|------------|
