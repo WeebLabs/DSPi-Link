@@ -60,7 +60,6 @@ describe("bulk blob from a real board", () => {
   it("decodes the header to the captured values", () => {
     const header = decodeBulkHeader(bulk);
     expect(header.wireVersion).toBe(capture.bulk.wire_version);
-    expect(header.wireVersion).toBe(BULK_WIRE_VERSION);
     expect(isSupportedBulkVersion(header)).toBe(true);
     expect(header.numChannels).toBe(capture.bulk.num_channels);
     expect(header.numOutputChannels).toBe(capture.bulk.num_output_channels);
@@ -85,6 +84,7 @@ describe("bulk blob from a real board", () => {
     const header = decodeBulkHeader(bulk);
     expect(isSupportedBulkVersion({ ...header, wireVersion: BULK_MIN_WIRE_VERSION })).toBe(true);
     expect(isSupportedBulkVersion({ ...header, wireVersion: BULK_MIN_WIRE_VERSION - 1 })).toBe(false);
+    expect(isSupportedBulkVersion({ ...header, wireVersion: 34 })).toBe(true);
     expect(isSupportedBulkVersion({ ...header, wireVersion: BULK_WIRE_VERSION + 1 })).toBe(false);
   });
 

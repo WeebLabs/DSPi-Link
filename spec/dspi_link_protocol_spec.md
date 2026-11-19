@@ -943,7 +943,7 @@ Rules:
   than `wLength` (the firmware clamps). Clients size by `length`.
 - **Bulk.** `STORE.ALL_PARAMS` (0x0240) goes through unchanged in both
   directions: a GET with `wLength` up to `max_payload`, and a SET of exactly
-  the blob size (6136 bytes for wire format 32). Clients never use the
+  the blob size (6136 bytes for wire formats 32 to 34). Clients never use the
   chunked form `STORE.ALL_PARAMS_CHUNK` (0x0241) over Link; how the hub moves
   the blob to the device is its own business (single-shot on macOS, chunked
   on a Windows hub, one UART frame on a bridge).
@@ -1069,7 +1069,7 @@ none of which are visible to clients:
 
 - **Bulk transfers.** WinUSB caps a control transfer's data stage at 4096
   bytes, so a Windows hub cannot issue `STORE.ALL_PARAMS` for the 6136-byte
-  blob (wire V32; the size grows with the wire format).
+  blob (wire V32 to V34; the size grows with the wire format).
   It serves a client's `STORE.ALL_PARAMS` GET by running the chunked read
   (`STORE.ALL_PARAMS_CHUNK`, 0x0241, 2048-byte chunks, `wValue` the byte
   offset) and returning the concatenated blob in one CMD response, and
@@ -1321,6 +1321,10 @@ nothing.
 - A bridge's non-bulk GET replies are up to 256 bytes, delivered whole, and
   USB-only commands through a bridge answer `0x16` (section 9.2).
 - The worked examples use the 1.1.7 commands (section 11).
+- The policy table follows the firmware's input blocks: `INPUT.SPDIF_RX_COUNT`
+  (0x0326), `INPUT.SPDIF_RX_ENABLE` (0x0327) and `INPUT.I2S_RX_ENABLE`
+  (0x0334) are *config* SETs and *read* GETs, and the per-input enable at
+  0x0323 is gone. The bulk blob moves to wire V34 at the same 6136 bytes.
 
 ### 13.2 Changes from 1.1
 

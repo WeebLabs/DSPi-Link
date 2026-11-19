@@ -16,9 +16,9 @@
 export const BULK_MIN_WIRE_VERSION = 30;
 
 /** Newest wire format checked (firmware bulk_params.h). Raise only after re-checking every offset. */
-export const BULK_WIRE_VERSION = 32;
+export const BULK_WIRE_VERSION = 34;
 
-/** Byte length of WireBulkParams at BULK_WIRE_VERSION. Other versions differ; use the header's payloadLength. */
+/** Byte length of WireBulkParams at wire V32 and V34. Other versions differ; use the header's payloadLength. */
 export const BULK_PARAMS_BYTES = 6136;
 
 /** @deprecated Use BULK_PARAMS_BYTES. */
@@ -33,7 +33,7 @@ export const BULK_HEADER_SIZE = BULK_HEADER_BYTES;
 /** WireGlobalParams; its first float is preamp_gain_db. Offset 16 since V16. */
 export const BULK_GLOBAL_OFFSET = 16;
 
-/** WireMasterVolume.master_volume_db, float32 LE. Offset 4700 from V30 to V32 (V31 and V32 only append). */
+/** WireMasterVolume.master_volume_db, float32 LE. Offset 4700 from V30 to V34 (V31 to V33 only append; V34 changes input-config bytes only). */
 export const BULK_MASTER_VOLUME_OFFSET = 4700;
 
 /** master_volume_db sentinel meaning muted (the firmware's mute value). */
