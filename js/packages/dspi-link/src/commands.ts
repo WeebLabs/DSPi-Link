@@ -30,7 +30,7 @@ export const Command = {
   SYS_DEVICE_NAME: 0x0124,
   /** Zero-length SET; admin only. */
   SYS_ENTER_BOOTLOADER: 0x0130,
-  /** GET or SET of the whole bulk blob (6136 bytes for wire format 32). */
+  /** GET or SET of the whole bulk blob (6136 bytes at wire V32 and V34, 6252 at V35, 6284 at V36). */
   STORE_ALL_PARAMS: 0x0240,
   /** GET or SET, a little-endian f32 in dB. */
   ROUTE_MASTER_VOLUME: 0x0550,

@@ -16,9 +16,9 @@
 export const BULK_MIN_WIRE_VERSION = 30;
 
 /** Newest wire format checked (firmware bulk_params.h). Raise only after re-checking every offset. */
-export const BULK_WIRE_VERSION = 34;
+export const BULK_WIRE_VERSION = 36;
 
-/** Byte length of WireBulkParams at wire V32 and V34. Other versions differ; use the header's payloadLength. */
+/** Byte length of WireBulkParams at wire V32 and V34 (the fixture capture); V35 is 6252, V36 6284. Use the header's payloadLength. */
 export const BULK_PARAMS_BYTES = 6136;
 
 /** @deprecated Use BULK_PARAMS_BYTES. */
@@ -33,7 +33,7 @@ export const BULK_HEADER_SIZE = BULK_HEADER_BYTES;
 /** WireGlobalParams; its first float is preamp_gain_db. Offset 16 since V16. */
 export const BULK_GLOBAL_OFFSET = 16;
 
-/** WireMasterVolume.master_volume_db, float32 LE. Offset 4700 from V30 to V34 (V31 to V33 only append; V34 changes input-config bytes only). */
+/** WireMasterVolume.master_volume_db, float32 LE. Offset 4700 from V30 to V36 (V31 to V33, V35 and V36 only append; V34 changes input-config bytes only). */
 export const BULK_MASTER_VOLUME_OFFSET = 4700;
 
 /** master_volume_db sentinel meaning muted (the firmware's mute value). */
@@ -112,7 +112,7 @@ export function decodeBulkHeader(blob: Uint8Array): BulkHeader {
 
 /**
  * Reads the master output volume, float32 LE at offset 4700 (wire versions 30
- * to 32). -128 is the mute sentinel, not a real level.
+ * to 36). -128 is the mute sentinel, not a real level.
  *
  * @param blob A bulk blob whose version isSupportedBulkVersion accepts.
  * @returns The level in dB.

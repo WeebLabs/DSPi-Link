@@ -2,7 +2,7 @@
 
 *Version: 1.3 (draft)*
 *Status: draft. Version 1.3 tracks DSPi firmware 1.1.7, whose vendor commands are paged. dspi-link-js and the ESP32 bridge (`spec/esp32_bridge_spec.md`) implement 1.3; the DSPi Console `feature/dspi-link` branch implements 1.1*
-*Last updated: 2026-11-17 (the change history is in section 13)*
+*Last updated: 2026-11-28 (the change history is in section 13)*
 
 DSPi Link is the local-network protocol through which a **hub** (DSPi Console
 in gateway mode, or a standalone bridge such as an ESP32 wired to a DSPi over
@@ -943,7 +943,7 @@ Rules:
   than `wLength` (the firmware clamps). Clients size by `length`.
 - **Bulk.** `STORE.ALL_PARAMS` (0x0240) goes through unchanged in both
   directions: a GET with `wLength` up to `max_payload`, and a SET of exactly
-  the blob size (6136 bytes for wire formats 32 to 34). Clients never use the
+  the blob size (6136 bytes for wire formats 32 and 34, 6252 for 35, 6284 for 36). Clients never use the
   chunked form `STORE.ALL_PARAMS_CHUNK` (0x0241) over Link; how the hub moves
   the blob to the device is its own business (single-shot on macOS, chunked
   on a Windows hub, one UART frame on a bridge).
@@ -1068,8 +1068,8 @@ DSPi Console for Windows implements the same hub with these differences,
 none of which are visible to clients:
 
 - **Bulk transfers.** WinUSB caps a control transfer's data stage at 4096
-  bytes, so a Windows hub cannot issue `STORE.ALL_PARAMS` for the 6136-byte
-  blob (wire V32 to V34; the size grows with the wire format).
+  bytes, so a Windows hub cannot issue `STORE.ALL_PARAMS` for the 6284-byte
+  blob (wire V36; the size grows with the wire format).
   It serves a client's `STORE.ALL_PARAMS` GET by running the chunked read
   (`STORE.ALL_PARAMS_CHUNK`, 0x0241, 2048-byte chunks, `wValue` the byte
   offset) and returning the concatenated blob in one CMD response, and
@@ -1103,7 +1103,7 @@ none of which are visible to clients:
 
 - Requires the device's UART control interface enabled over USB once, with
   `notify_enable = 1` and a baud of 1000000 (recommended) or 921600 (the
-  6136-byte V32 bulk read takes about 61 ms at 1 Mbaud, 530 ms at 115200).
+  6284-byte V36 bulk read takes about 63 ms at 1 Mbaud, 545 ms at 115200).
   The firmware refuses the enabling command (the `XPORT.UART_CONFIG` SET,
   0x0B10) on the UART itself with `0x16`, so a bridge cannot do this step.
   The bridge reads `XPORT.STATUS` (0x0B12) and the `XPORT.UART_CONFIG` GET
@@ -1325,6 +1325,14 @@ nothing.
   (0x0326), `INPUT.SPDIF_RX_ENABLE` (0x0327) and `INPUT.I2S_RX_ENABLE`
   (0x0334) are *config* SETs and *read* GETs, and the per-input enable at
   0x0323 is gone. The bulk blob moves to wire V34 at the same 6136 bytes.
+- The policy table follows firmware 1.1.7 at `827d07c`. The upmixer gains a
+  second profile, so every upmixer parameter command is addressed by
+  profile index (`FX.UPMIX_ROUTE` by profile and channel), and `FX.UPMIX_STATUS` (0x0881) grows from 16 to 32 bytes. The new
+  upmixer commands (0x0882, 0x0883, 0x089E to 0x08A1) and the stereo
+  spatializer (`FX.SPATIAL_*`, 0x08B0 to 0x08BA) are *control* SETs and
+  *read* GETs. The new bench-only `DIAG.EQ_PROF*` and `DIAG.WIRECAP_*`
+  commands are *config* SETs and *read* GETs. The bulk blob moves to wire
+  V36 (V35 and V36 only append sections) and grows to 6284 bytes.
 
 ### 13.2 Changes from 1.1
 

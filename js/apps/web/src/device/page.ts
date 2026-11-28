@@ -13,7 +13,6 @@
 import {
   BULK_HEADER_BYTES,
   BULK_MASTER_VOLUME_OFFSET,
-  BULK_PARAMS_BYTES,
   Command,
   LinkClient,
   LinkStatus,
@@ -45,6 +44,8 @@ const FALLBACK_CHANNELS = 17;
 const FALLBACK_INPUTS = 8;
 /** The largest GET a CMD can ask for (wLength is a u16). */
 const MAX_GET_BYTES = 0xffff;
+/** The smallest max_payload a hub may advertise (Link spec 7.2); every bulk blob fits. */
+const MIN_MAX_PAYLOAD = 8192;
 
 /** What createDevicePage returns. */
 export interface DevicePageHandles {
@@ -147,7 +148,7 @@ export function createDevicePage(
   /** The device's bulk blob (STORE.ALL_PARAMS), whose header gives the channel
    * layout, or null if it cannot be had. */
   async function readBulk(): Promise<Uint8Array | null> {
-    const length = Math.min(client.limits?.max_payload ?? BULK_PARAMS_BYTES, MAX_GET_BYTES);
+    const length = Math.min(client.limits?.max_payload ?? MIN_MAX_PAYLOAD, MAX_GET_BYTES);
     try {
       const response = await client.get(handle, Command.STORE_ALL_PARAMS, length);
       return response.status === LinkStatus.OK ? response.payload : null;
