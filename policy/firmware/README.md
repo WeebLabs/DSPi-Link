@@ -1,8 +1,8 @@
 # Firmware command registry
 
-Copies of two files from the DSPi firmware repository, taken at commit
-`827d07c` (firmware 1.1.7 with upmixer v2 and the stereo spatializer,
-2026-11-23):
+Copies of two files from the DSPi firmware repository, taken at tag
+`v1.1.7-beta2` (commit `ad11fef`, firmware 1.1.7 beta 2 with AC-3 and DTS
+decoding, 2026-11-30):
 
 | File | Firmware path | What it is |
 |------|---------------|------------|

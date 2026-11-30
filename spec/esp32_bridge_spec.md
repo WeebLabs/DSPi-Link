@@ -3,7 +3,7 @@
 *Version: 1.0 (draft)*
 *Implements: DSPi Link protocol 1.3 (`spec/dspi_link_protocol_spec.md`), against DSPi firmware 1.1.7 or later*
 *Status: draft; implemented in `bridge/esp32`, whose `PLAN.md` gives the state of each part.*
-*Last updated: 2026-11-28*
+*Last updated: 2026-11-30*
 
 The ESP32 bridge is the reference implementation of a DSPi Link bridge hub.
 It is a firmware image for common ESP32 boards. Wired to a DSPi's UART
@@ -218,7 +218,7 @@ The bridge checks the result rather than trusting it:
   clients fall back to polling and react more slowly. The pages show a
   warning explaining how to turn notifications on in Console.
 - **Slow baud rate.** Below 921600 baud the bridge works, but bulk reads take
-  longer (545 ms at 115200) and the poll budget shrinks. The pages recommend
+  longer (547 ms at 115200) and the poll budget shrinks. The pages recommend
   1,000,000.
 
 ---
@@ -676,7 +676,7 @@ that applies:
 7. `BUSY` (0x01) if a firmware update is in progress and the command is a
    GET whose `wLength` is 0 or exceeds 2048 bytes, half the UART's receive
    buffer (section 14.2). A `wLength` of 0 asks the DSPi for its whole
-   reply, which may be the 6284-byte blob. The command has not run, so the
+   reply, which may be the 6292-byte blob. The command has not run, so the
    client may retry.
 
 A SET payload over 64 bytes answers `OVERSIZE` (0x06) before it is queued,

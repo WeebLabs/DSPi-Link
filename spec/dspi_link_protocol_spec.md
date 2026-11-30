@@ -2,7 +2,7 @@
 
 *Version: 1.3 (draft)*
 *Status: draft. Version 1.3 tracks DSPi firmware 1.1.7, whose vendor commands are paged. dspi-link-js and the ESP32 bridge (`spec/esp32_bridge_spec.md`) implement 1.3; the DSPi Console `feature/dspi-link` branch implements 1.1*
-*Last updated: 2026-11-28 (the change history is in section 13)*
+*Last updated: 2026-11-30 (the change history is in section 13)*
 
 DSPi Link is the local-network protocol through which a **hub** (DSPi Console
 in gateway mode, or a standalone bridge such as an ESP32 wired to a DSPi over
@@ -943,7 +943,7 @@ Rules:
   than `wLength` (the firmware clamps). Clients size by `length`.
 - **Bulk.** `STORE.ALL_PARAMS` (0x0240) goes through unchanged in both
   directions: a GET with `wLength` up to `max_payload`, and a SET of exactly
-  the blob size (6136 bytes for wire formats 32 and 34, 6252 for 35, 6284 for 36). Clients never use the
+  the blob size (6136 bytes for wire formats 32 and 34, 6252 for 35, 6284 for 36, 6292 for 37). Clients never use the
   chunked form `STORE.ALL_PARAMS_CHUNK` (0x0241) over Link; how the hub moves
   the blob to the device is its own business (single-shot on macOS, chunked
   on a Windows hub, one UART frame on a bridge).
@@ -1068,8 +1068,8 @@ DSPi Console for Windows implements the same hub with these differences,
 none of which are visible to clients:
 
 - **Bulk transfers.** WinUSB caps a control transfer's data stage at 4096
-  bytes, so a Windows hub cannot issue `STORE.ALL_PARAMS` for the 6284-byte
-  blob (wire V36; the size grows with the wire format).
+  bytes, so a Windows hub cannot issue `STORE.ALL_PARAMS` for the 6292-byte
+  blob (wire V37; the size grows with the wire format).
   It serves a client's `STORE.ALL_PARAMS` GET by running the chunked read
   (`STORE.ALL_PARAMS_CHUNK`, 0x0241, 2048-byte chunks, `wValue` the byte
   offset) and returning the concatenated blob in one CMD response, and
@@ -1103,7 +1103,7 @@ none of which are visible to clients:
 
 - Requires the device's UART control interface enabled over USB once, with
   `notify_enable = 1` and a baud of 1000000 (recommended) or 921600 (the
-  6284-byte V36 bulk read takes about 63 ms at 1 Mbaud, 545 ms at 115200).
+  6292-byte V37 bulk read takes about 63 ms at 1 Mbaud, 547 ms at 115200).
   The firmware refuses the enabling command (the `XPORT.UART_CONFIG` SET,
   0x0B10) on the UART itself with `0x16`, so a bridge cannot do this step.
   The bridge reads `XPORT.STATUS` (0x0B12) and the `XPORT.UART_CONFIG` GET
@@ -1333,6 +1333,16 @@ nothing.
   *read* GETs. The new bench-only `DIAG.EQ_PROF*` and `DIAG.WIRECAP_*`
   commands are *config* SETs and *read* GETs. The bulk blob moves to wire
   V36 (V35 and V36 only append sections) and grows to 6284 bytes.
+- The policy table follows firmware 1.1.7-beta2 at `ad11fef`, which adds
+  AC-3 and DTS decoding on the S/PDIF input (RP2350; an RP2040 detects and
+  mutes the streams). `INPUT.DECODE_CONFIG` (0x0360)
+  is a *control* SET, a sound setting like the limiter, and its GET and
+  `INPUT.SPDIF_RX_BITSTREAM_STATUS` (0x0328) are *read*. The bench-only
+  `DIAG.AC3_BENCH_*` and `DIAG.DTS_PROF*` commands are *config* SETs and
+  *read* GETs. The bulk blob moves to wire V37, which appends an 8-byte
+  decode section and grows it to 6292 bytes. The new notification
+  `NOTIFY_EVT_SPDIF_FORMAT` (0x0E) carries no source byte, so a hub relays
+  it without an origin.
 
 ### 13.2 Changes from 1.1
 
