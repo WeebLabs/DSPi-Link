@@ -3,7 +3,7 @@
 *Version: 1.0 (draft)*
 *Implements: DSPi Link protocol 1.3 (`spec/dspi_link_protocol_spec.md`), against DSPi firmware 1.1.7 or later*
 *Status: draft; implemented in `bridge/esp32`, whose `PLAN.md` gives the state of each part.*
-*Last updated: 2026-11-30*
+*Last updated: 2026-12-06*
 
 The ESP32 bridge is the reference implementation of a DSPi Link bridge hub.
 It is a firmware image for common ESP32 boards. Wired to a DSPi's UART
@@ -52,6 +52,13 @@ Out of scope for version 1.0:
 - DSPi firmware 1.1.6 and older. Its commands are numbered differently, so
   the bridge refuses such a DSPi and asks for a firmware update (section
   7.6). Bridge firmware 0.1.0 is the last release that serves it.
+- Reaching a DSPi with a radio over its own Wi-Fi control (Link spec section
+  9.1.2). The bridge is never a UDP network controller. In token mode the
+  token can be provisioned only over USB, which the bridge does not have. A
+  later version that adds the link, in open mode or otherwise, follows Link
+  spec section 9.1.2 in full, including its rule never to take control back
+  by itself. The bridge's UART link is unaffected by whoever holds a DSPi's
+  Wi-Fi control (section 8.4).
 
 ---
 
@@ -715,6 +722,11 @@ the oldest entry. The source byte is byte 8 of `PARAM_CHANGED`, byte 4 of
 a name write claims its own echo. The hub's own name writes (section 8.7)
 join the queue too: a rename as the session that asked, an adoption as
 session 0.
+
+A DSPi with a radio may at the same time be controlled over Wi-Fi by
+another host, which the UART never blocks. That host's changes arrive with
+source `UDP` (10), take no entry, and are relayed with `origin` 0 (Link
+spec 8.3).
 
 The hub also watches the notification `seq` byte. On a gap it sends RESYNC
 with reason 0 to every session and marks the snapshot cache stale.
