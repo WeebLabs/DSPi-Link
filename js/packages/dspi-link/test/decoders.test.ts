@@ -4,11 +4,13 @@ import { describe, expect, it } from "vitest";
 import {
   BULK_GLOBAL_OFFSET,
   BULK_MASTER_VOLUME_OFFSET,
+  BULK_MASTER_VOLUME_OFFSET_V38,
   BULK_MIN_WIRE_VERSION,
   BULK_PARAMS_BYTES,
   BULK_WIRE_VERSION,
   NotifyEvent,
   ParamSource,
+  bulkMasterVolumeOffset,
   decodeBulkHeader,
   decodeNotifyPacket,
   decodePlatform,
@@ -73,6 +75,18 @@ describe("bulk blob from a real board", () => {
   it("reads the master volume at offset 4700", () => {
     expect(BULK_MASTER_VOLUME_OFFSET).toBe(4700);
     expect(readMasterVolumeDb(bulk)).toBe(capture.bulk.master_volume_db);
+  });
+
+  it("reads the master volume at offset 4404 from wire V38", () => {
+    // No V38 capture yet: a blank 5920-byte blob with only the version and the volume set.
+    const v38 = new Uint8Array(5920);
+    v38[0] = 38;
+    new DataView(v38.buffer).setFloat32(BULK_MASTER_VOLUME_OFFSET_V38, -20.5, true);
+    expect(BULK_WIRE_VERSION).toBe(38);
+    expect(bulkMasterVolumeOffset(37)).toBe(BULK_MASTER_VOLUME_OFFSET);
+    expect(bulkMasterVolumeOffset(38)).toBe(4404);
+    expect(readMasterVolumeDb(v38)).toBe(-20.5);
+    expect(readGlobalPreampDb(v38)).toBe(0);
   });
 
   it("reads the global preamp at offset 16", () => {

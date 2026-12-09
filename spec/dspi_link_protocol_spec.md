@@ -2,7 +2,7 @@
 
 *Version: 1.3 (draft)*
 *Status: draft. Version 1.3 tracks DSPi firmware 1.1.7, whose vendor commands are paged. dspi-link-js and the ESP32 bridge (`spec/esp32_bridge_spec.md`) implement 1.3; the DSPi Console `feature/dspi-link` branch implements 1.1*
-*Last updated: 2026-12-06 (the change history is in section 13)*
+*Last updated: 2026-12-09 (the change history is in section 13)*
 
 DSPi Link is the local-network protocol through which a **hub** (DSPi Console
 in gateway mode, or a standalone bridge such as an ESP32 wired to a DSPi over
@@ -982,7 +982,7 @@ Rules:
   than `wLength` (the firmware clamps). Clients size by `length`.
 - **Bulk.** `STORE.ALL_PARAMS` (0x0240) goes through unchanged in both
   directions: a GET with `wLength` up to `max_payload`, and a SET of exactly
-  the blob size (6136 bytes for wire formats 32 and 34, 6252 for 35, 6284 for 36, 6292 for 37). Clients never use the
+  the blob size (6136 bytes for wire formats 32 and 34, 6252 for 35, 6284 for 36, 6292 for 37, 5920 for 38). Clients never use the
   chunked form `STORE.ALL_PARAMS_CHUNK` (0x0241) over Link; how the hub moves
   the blob to the device is its own business (single-shot on macOS, chunked
   on a Windows hub, one UART frame on a bridge, 512-byte chunks over Wi-Fi).
@@ -1118,8 +1118,8 @@ DSPi Console for Windows implements the same hub with these differences,
 none of which are visible to clients:
 
 - **Bulk transfers.** WinUSB caps a control transfer's data stage at 4096
-  bytes, so a Windows hub cannot issue `STORE.ALL_PARAMS` for the 6292-byte
-  blob (wire V37; the size grows with the wire format).
+  bytes, so a Windows hub cannot issue `STORE.ALL_PARAMS` for the 5920-byte
+  blob (wire V38; the size changes with the wire format).
   It serves a client's `STORE.ALL_PARAMS` GET by running the chunked read
   (`STORE.ALL_PARAMS_CHUNK`, 0x0241, 2048-byte chunks, `wValue` the byte
   offset) and returning the concatenated blob in one CMD response, and
@@ -1151,7 +1151,7 @@ none of which are visible to clients:
 
 ### 9.1.2 Wi-Fi device link
 
-*Added in 1.3. Last updated: 2026-12-06 (one network controller at a time, open mode, firmware DISCOVER reply of 97 bytes).*
+*Added in 1.3. Last updated: 2026-12-09 (telemetry push datagram, the wired-only list as the firmware registry flags it, policy rows for the RADIO page). Previously 2026-12-06 (one network controller at a time, open mode, firmware DISCOVER reply of 97 bytes).*
 
 A DSPi built for a Pico W or Pico 2 W can be controlled over Wi-Fi through
 its UDP control service. A Console hub may reach such a device that way, as
@@ -1176,6 +1176,7 @@ with it.
 | HELLO payload | 33 bytes: client ID[8], display name[24] (UTF-8, NUL padded), flags u8 (bit 0 take control). `wLength` is 33. |
 | Notification | 6-byte header: `A5 40`, 0 u16, length u16, then one notification packet exactly as on USB. One packet per datagram. |
 | Control-taken notice | 30 bytes: `A5 41`, 0 u16, length u16 (24), then the new holder's display name[24]. |
+| Telemetry push | 13-byte header: `A5 42`, seq u16, length u16, device time in µs u32, part, part count, subscription epoch, then sections. Sent only to a holder that subscribed with `RADIO.TELEMETRY` (below). |
 | Sizes | A GET returns at most 512 bytes and a SET carries at most 512. The largest request is 532 bytes. The device drops IP fragments, so nothing longer is ever answered. |
 
 The firmware's transport statuses over UDP are those of section 8.1, plus
@@ -1367,11 +1368,15 @@ Otherwise it tells the user that control can be taken at the hub.
   is mid-transfer the device answers `0x01 BUSY`, which the client retries.
 
 **Wired-only commands.** The device refuses some commands over Wi-Fi with
-`0x16 VC_ERR_BLOCKED`, and the hub forwards it. They are the SETs that could
-cut the device off the network or reassign its pins (bootloader entry,
-factory reset, GPIO and clock pin assignment, the Wi-Fi country and enable),
-and every USB-only command, which includes `MEAS.RTA_BANDS_ALL` (0x0926),
-the token and the `RADIO.CTRL_CONFIG` SET. Clients behind a Wi-Fi link poll
+`0x16 VC_ERR_BLOCKED`, and the hub forwards it. They are the SETs the
+firmware registry flags `WIRED_ONLY`, those that could cut the device off
+the network or reassign its pins: bootloader entry, factory reset, the
+input, control surface and transport GPIO assignments, the I2S clock pins
+and modes, MCK, and the Wi-Fi country and enable. Output pin SETs
+(`OUTPUT.PIN`, `OUTPUT.PIN_R`, `OUTPUT.ADAT_TX_PIN`, `OUTPUT.DAC_MUTE_CONFIG`)
+are allowed. Every USB-only command is refused too, which includes
+`MEAS.RTA_BANDS_ALL` (0x0926), the token, `RADIO.RESTART` and the
+`RADIO.CTRL_CONFIG` SET. Clients behind a Wi-Fi link poll
 `MEAS.RTA_BANDS` (0x0923) per channel, as behind a bridge. The firmware's
 architecture document lists every refused command. A client treats 0x16 as a
 final refusal and may tell the user to connect the board over USB.
@@ -1402,6 +1407,17 @@ receives none. The hub relays each notification datagram as a NOTIFY frame
 (section 8.3). Datagrams are not acknowledged. A lost one shows as a gap in
 the firmware `seq`, and the client re-reads. When the hub claims or regains
 control it sends RESYNC reason 1, since notifications in the gap are lost.
+
+**Telemetry push.** A holder may subscribe with the `RADIO.TELEMETRY` SET
+(0x0D47, 10 bytes). The device then sends it one telemetry datagram per
+interval, carrying the replies of a fixed set of display GETs (`MEAS.LEVELS`,
+`MEAS.RTA_BANDS` per channel and a few status reads) byte for byte. The
+device refuses the SET with `0x16` on every other transport, so only a hub
+with a `wifi` link can use it. The datagram is not a notification: a hub
+never relays it as a NOTIFY frame. A hub that subscribes may answer the
+covered GETs, its own and its sessions' polls alike, from the latest push
+instead of sending them to the device. The firmware's architecture document
+("Telemetry push") gives the subscription and section layouts.
 
 **One device, two links.** A device the hub reaches over USB and over Wi-Fi
 at once is one device object with one handle, keyed by serial. USB wins.
@@ -1504,8 +1520,8 @@ recommendation, not yet confirmed.
    network claim every free open-mode DSPi.
 6. Resend schedule. Recommended: the firmware client's 150, 300, 600 and
    1200 ms waits (about 2.3 s to `TIMEOUT`), in place of the earlier draft's
-   four sends 250 ms apart (about 1 s). DSPi Console currently implements
-   the earlier figures.
+   four sends 250 ms apart (about 1 s). DSPi Console implements these
+   figures (`WiFiTuning.resendSchedule`).
 7. Hub timers: the 3 s HELLO, the 3 s DISCOVER while a device is in use,
    and the 2 s USB-to-Wi-Fi failover window. These are hub choices, not
    firmware figures. Only the 10 s lapse comes from the firmware.
@@ -1515,18 +1531,18 @@ recommendation, not yet confirmed.
 9. Field names. `offline_reason` and `holder` in the device object, and the
    reason values `in_use`, `taken`, `auth`, `disabled` and `unreachable`
    (section 7.4).
-10. Policy rows. The policy table does not yet class the RADIO page or the
-    radio and Bluetooth bench DIAG commands. They are in the firmware
-    registry on its `wifi-bluetooth` branch, which is not yet tagged.
-    Proposed: every GET *read*; every RADIO SET *config*, `RADIO.CTRL_HOLDER`
-    (0x0D46) a *read* GET; the bench DIAG SETs *config*. The rows are added
-    when the registry copy in `policy/firmware/` is next taken (section 9.3).
+10. Policy rows. The policy table now classes the RADIO page and the radio
+    and Bluetooth bench DIAG commands, from firmware `de9684d`: every GET
+    *read*, every RADIO SET *config* but one, and the bench DIAG SETs
+    *config*. The exception is `RADIO.BT_REMOTE` (0x0D56), a play, pause or
+    track press sent to the connected phone, which is *control* like
+    `ROUTE.USER_MUTE`. The alternative is *config* like the rest of the page.
 
 ### 9.2 Bridge hub (UART)
 
 - Requires the device's UART control interface enabled over USB once, with
   `notify_enable = 1` and a baud of 1000000 (recommended) or 921600 (the
-  6292-byte V37 bulk read takes about 63 ms at 1 Mbaud, 547 ms at 115200).
+  5920-byte V38 bulk read takes about 59 ms at 1 Mbaud, 515 ms at 115200).
   The firmware refuses the enabling command (the `XPORT.UART_CONFIG` SET,
   0x0B10) on the UART itself with `0x16`, so a bridge cannot do this step.
   The bridge reads `XPORT.STATUS` (0x0B12) and the `XPORT.UART_CONFIG` GET
@@ -1542,7 +1558,10 @@ recommendation, not yet confirmed.
 - Cannot serve USB-only commands. The device refuses them on the UART with
   `0x16 VC_ERR_BLOCKED`: `MEAS.RTA_BANDS_ALL` (0x0926), so clients behind a
   bridge poll `MEAS.RTA_BANDS` (0x0923) per channel instead, the chunked
-  bulk commands, and the SETs of the transport configuration. Non-bulk `GET`
+  bulk commands, the SETs of the transport configuration, and on a board
+  with a radio `RADIO.RESTART`, the token and the SETs of the stored Wi-Fi
+  network, Wi-Fi control, AirPlay and Bluetooth settings. The
+  `RADIO.TELEMETRY` SET is refused too (section 9.1.2). Non-bulk `GET`
   replies are up to 256 bytes and arrive whole (`SYS.PROTOCOL_INFO` reports
   the device's limits). A bridge caps every `SET` payload at 64 bytes, except
   the `STORE.ALL_PARAMS` SET, so a longer `SET` answers `OVERSIZE`.
@@ -1774,6 +1793,25 @@ nothing.
   decode section and grows it to 6292 bytes. The new notification
   `NOTIFY_EVT_SPDIF_FORMAT` (0x0E) carries no source byte, so a hub relays
   it without an origin.
+- The policy table follows firmware 1.1.7-beta3 at `de9684d` (`release/v1.1.7`,
+  not yet tagged). The PDM sub output is gone, so `SYS.PDM_STATS` (0x0144)
+  is retired and its row removed, and an RP2350 reports 8 outputs and an
+  RP2040 4. The PWM output type's `OUTPUT.PIN_R` (0x0413) and
+  `OUTPUT.PWM_LEVEL` (0x0415) are *config* SETs like `OUTPUT.PIN` and
+  `OUTPUT.TYPE`, and `OUTPUT.PWM_PIN_AVAIL` (0x0414) is a *read*. The RADIO
+  page (0x0D) is classed: every GET *read*, every SET *config* but
+  `RADIO.BT_REMOTE` (0x0D56), a *control* transport press (section 9.1.2,
+  decision 10). The bench-only `DIAG.DTS_PROF_IRQ` and radio, Bluetooth and
+  USB bench `DIAG` commands (0xF070 to 0xF081) are *config* SETs and *read*
+  GETs. The bulk blob moves to wire V38, which drops the sub output from
+  every channel, output and pin array and shrinks it to 5920 bytes. This is
+  not an append: `master_volume_db` moves from offset 4700 to 4404, and the
+  firmware refuses a V37 SET. The new radio-build notifications
+  `NOTIFY_EVT_RADIO` (0x12), `NOTIFY_EVT_BT_STATE` (0x13) and
+  `NOTIFY_EVT_BT_NOW_PLAYING` (0x14) carry no source byte, so a hub relays
+  them without an origin. Firmware flag `WIRED_ONLY` marks the SETs refused
+  over Wi-Fi (section 9.1.2), and the telemetry push datagram is described
+  there.
 - A Console hub may reach a DSPi with a radio (Pico W, Pico 2 W) over the
   firmware's UDP control service, a third device link (section 9.1.2). The
   device object's `link` gains the value `wifi`. Provisioning the token,

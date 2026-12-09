@@ -12,7 +12,6 @@
 
 import {
   BULK_HEADER_BYTES,
-  BULK_MASTER_VOLUME_OFFSET,
   Command,
   LinkClient,
   LinkStatus,
@@ -20,6 +19,7 @@ import {
   type NotifyFrame,
   type PollFrame,
   type ResyncFrame,
+  bulkMasterVolumeOffset,
   decodeBulkHeader,
   decodeNotifyPacket,
   decodeStatusFrame,
@@ -91,6 +91,8 @@ export function createDevicePage(
   let disposed = false;
   // False once a snapshot shows a wire version the bulk offsets were not checked against.
   let bulkOffsetsValid = true;
+  // master_volume_db's wireOffset at the blob's version; null until a blob is read.
+  let masterVolumeOffset: number | null = null;
   // The poll `len` the hub was last asked for, or null before the first subscription.
   let subscribedLength: number | null = null;
 
@@ -141,6 +143,7 @@ export function createDevicePage(
     layoutKnown = true;
     bulkOffsetsValid = isSupportedBulkVersion(header);
     if (!bulkOffsetsValid) return false;
+    masterVolumeOffset = bulkMasterVolumeOffset(header.wireVersion);
     volume.showDeviceVolume(readMasterVolumeDb(blob));
     return true;
   }
@@ -231,7 +234,7 @@ export function createDevicePage(
       return;
     }
     if (packet?.kind !== "param_changed" || !bulkOffsetsValid) return;
-    if (packet.wireOffset === BULK_MASTER_VOLUME_OFFSET && packet.value.length >= FLOAT32_BYTES) {
+    if (packet.wireOffset === masterVolumeOffset && packet.value.length >= FLOAT32_BYTES) {
       volume.showDeviceVolume(readFloat(packet.value));
     }
   }

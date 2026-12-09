@@ -16,9 +16,9 @@
 export const BULK_MIN_WIRE_VERSION = 30;
 
 /** Newest wire format checked (firmware bulk_params.h). Raise only after re-checking every offset. */
-export const BULK_WIRE_VERSION = 37;
+export const BULK_WIRE_VERSION = 38;
 
-/** Byte length of WireBulkParams at wire V32 and V34 (the fixture capture); V35 is 6252, V36 6284, V37 6292. Use the header's payloadLength. */
+/** Byte length of WireBulkParams at wire V32 and V34 (the fixture capture); V35 is 6252, V36 6284, V37 6292, V38 5920. Use the header's payloadLength. */
 export const BULK_PARAMS_BYTES = 6136;
 
 /** @deprecated Use BULK_PARAMS_BYTES. */
@@ -33,8 +33,11 @@ export const BULK_HEADER_SIZE = BULK_HEADER_BYTES;
 /** WireGlobalParams; its first float is preamp_gain_db. Offset 16 since V16. */
 export const BULK_GLOBAL_OFFSET = 16;
 
-/** WireMasterVolume.master_volume_db, float32 LE. Offset 4700 from V30 to V37 (V31 to V33 and V35 to V37 only append; V34 changes input-config bytes only). */
+/** WireMasterVolume.master_volume_db, float32 LE, from V30 to V37 (V31 to V33 and V35 to V37 only append; V34 changes input-config bytes only). Use bulkMasterVolumeOffset. */
 export const BULK_MASTER_VOLUME_OFFSET = 4700;
+
+/** The same field at V38, which drops the sub output and shrinks every channel-sized array before it. */
+export const BULK_MASTER_VOLUME_OFFSET_V38 = 4404;
 
 /** master_volume_db sentinel meaning muted (the firmware's mute value). */
 export const MASTER_VOLUME_MUTE_DB = -128;
@@ -111,16 +114,30 @@ export function decodeBulkHeader(blob: Uint8Array): BulkHeader {
 }
 
 /**
- * Reads the master output volume, float32 LE at offset 4700 (wire versions 30
- * to 37). -128 is the mute sentinel, not a real level.
+ * Where master_volume_db sits at a wire version, which is also the wireOffset
+ * of its PARAM_CHANGED notifications.
+ *
+ * @param wireVersion A version isSupportedBulkVersion accepts.
+ * @returns 4700 for wire versions 30 to 37, 4404 from 38.
+ */
+export function bulkMasterVolumeOffset(wireVersion: number): number {
+  return wireVersion >= 38 ? BULK_MASTER_VOLUME_OFFSET_V38 : BULK_MASTER_VOLUME_OFFSET;
+}
+
+/**
+ * Reads the master output volume, float32 LE at the offset the blob's own
+ * wire version gives (bulkMasterVolumeOffset). -128 is the mute sentinel, not
+ * a real level.
  *
  * @param blob A bulk blob whose version isSupportedBulkVersion accepts.
  * @returns The level in dB.
  * @throws LinkDecodeError when the blob is too short.
  */
 export function readMasterVolumeDb(blob: Uint8Array): number {
-  requireLength(blob, BULK_MASTER_VOLUME_OFFSET + FLOAT32_BYTES, "bulk master volume");
-  return dataViewOf(blob).getFloat32(BULK_MASTER_VOLUME_OFFSET, true);
+  requireLength(blob, BULK_HEADER_BYTES, "bulk header");
+  const offset = bulkMasterVolumeOffset(blob[0]);
+  requireLength(blob, offset + FLOAT32_BYTES, "bulk master volume");
+  return dataViewOf(blob).getFloat32(offset, true);
 }
 
 /**
@@ -293,6 +310,15 @@ export enum NotifyEvent {
   CS_IR_LEARN = 0x0a,
   ADAT_INPUT_STATE = 0x0b,
   CS_AUX = 0x0c,
+  RTA_CONFIG = 0x0d,
+  SPDIF_FORMAT = 0x0e,
+  INPUT_SOURCE_NAME = 0x0f,
+  DEVICE_NAME = 0x10,
+  PIN_MAP_CHANGED = 0x11,
+  /** Radio builds only, as are the two below. */
+  RADIO = 0x12,
+  BT_STATE = 0x13,
+  BT_NOW_PLAYING = 0x14,
 }
 
 /** ParamSource, spec section 3.7. Unknown values mean "someone else changed it". */
@@ -307,6 +333,10 @@ export enum ParamSource {
   UAC1 = 7,
   UART = 8,
   I2C = 9,
+  /** Wi-Fi control: another host holding the device's network control, unless the hub's link is wifi (Link spec 8.3). */
+  UDP = 10,
+  /** Reserved for a Bluetooth LE control transport, which no firmware implements yet. */
+  BLE = 11,
 }
 
 interface NotifyPacketBase {
