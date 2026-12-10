@@ -2,7 +2,7 @@
 
 *Version: 1.3 (draft)*
 *Status: draft. Version 1.3 tracks DSPi firmware 1.1.7, whose vendor commands are paged. dspi-link-js and the ESP32 bridge (`spec/esp32_bridge_spec.md`) implement 1.3; the DSPi Console `feature/dspi-link` branch implements 1.1*
-*Last updated: 2026-12-09 (the change history is in section 13)*
+*Last updated: 2026-12-10 (the change history is in section 13)*
 
 DSPi Link is the local-network protocol through which a **hub** (DSPi Console
 in gateway mode, or a standalone bridge such as an ESP32 wired to a DSPi over
@@ -26,7 +26,7 @@ only where it describes what a hub does with such a device.
 1. **Tunnel the vendor surface; do not re-model it.** Every DSPi feature is
    already reachable as `(bRequest, wValue, wIndex, wLength, payload)` over
    USB, UART and I2C with full parity, and over Wi-Fi on boards with a radio
-   apart from a few wired-only commands. Link carries that same shape byte for
+   apart from bootloader entry and the USB-only commands. Link carries that same shape byte for
    byte. When the firmware adds a command, every hub and client can use it
    with no change to this protocol. The hub never interprets command payloads.
 2. **Firmware payloads travel verbatim.** Notification packets, meter frames,
@@ -1151,7 +1151,7 @@ none of which are visible to clients:
 
 ### 9.1.2 Wi-Fi device link
 
-*Added in 1.3. Last updated: 2026-12-09 (telemetry push datagram, the wired-only list as the firmware registry flags it, policy rows for the RADIO page). Previously 2026-12-06 (one network controller at a time, open mode, firmware DISCOVER reply of 97 bytes).*
+*Added in 1.3. Last updated: 2026-12-10 (firmware `908d029`: only bootloader entry is wired-only, factory reset keeps radio settings). Previously 2026-12-09 (telemetry push datagram, the wired-only list as the firmware registry flags it, policy rows for the RADIO page). Previously 2026-12-06 (one network controller at a time, open mode, firmware DISCOVER reply of 97 bytes).*
 
 A DSPi built for a Pico W or Pico 2 W can be controlled over Wi-Fi through
 its UDP control service. A Console hub may reach such a device that way, as
@@ -1368,15 +1368,17 @@ Otherwise it tells the user that control can be taken at the hub.
   is mid-transfer the device answers `0x01 BUSY`, which the client retries.
 
 **Wired-only commands.** The device refuses some commands over Wi-Fi with
-`0x16 VC_ERR_BLOCKED`, and the hub forwards it. They are the SETs the
-firmware registry flags `WIRED_ONLY`, those that could cut the device off
-the network or reassign its pins: bootloader entry, factory reset, the
-input, control surface and transport GPIO assignments, the I2S clock pins
-and modes, MCK, and the Wi-Fi country and enable. Output pin SETs
-(`OUTPUT.PIN`, `OUTPUT.PIN_R`, `OUTPUT.ADAT_TX_PIN`, `OUTPUT.DAC_MUTE_CONFIG`)
-are allowed. Every USB-only command is refused too, which includes
-`MEAS.RTA_BANDS_ALL` (0x0926), the token, `RADIO.RESTART` and the
-`RADIO.CTRL_CONFIG` SET. Clients behind a Wi-Fi link poll
+`0x16 VC_ERR_BLOCKED`, and the hub forwards it. Since firmware `908d029`
+the registry flags one SET `WIRED_ONLY`: bootloader entry
+(`SYS.ENTER_BOOTLOADER`, 0x0130). Factory reset, every pin assignment, the
+I2S clock pins and modes, MCK, control surface bindings and the Wi-Fi
+country and enable are allowed. Factory reset leaves the device's radio
+settings alone, so the link survives it. A `RADIO.WIFI_ENABLE` SET of 0
+takes the device off the network and a `RADIO.WIFI_COUNTRY` SET restarts
+its radio, so either may go unanswered. Every USB-only command is refused
+too, which includes `MEAS.RTA_BANDS_ALL` (0x0926), the Wi-Fi network setup,
+the token, `RADIO.RESTART`, the `RADIO.CTRL_CONFIG`, `RADIO.BT_CONFIG` and
+`RADIO.AIRPLAY_CONFIG` SETs and the UART and I2C transport config SETs. Clients behind a Wi-Fi link poll
 `MEAS.RTA_BANDS` (0x0923) per channel, as behind a bridge. The firmware's
 architecture document lists every refused command. A client treats 0x16 as a
 final refusal and may tell the user to connect the board over USB.
@@ -1482,8 +1484,8 @@ with room left for commands, as a bridge does (section 9.2).
 - In open mode, anyone on the network can take control of the device, or
   present the holder's client ID (published by DISCOVER) from a new socket
   and move control to itself silently, with no notice to the hub. They can
-  then do anything the UDP protocol allows, which is everything but the
-  wired-only commands, whatever role they would have on the hub. Link roles
+  then do anything the UDP protocol allows, which is everything but
+  bootloader entry and the USB-only commands, whatever role they would have on the hub. Link roles
   still apply to every session on the hub side, but they do not protect the
   device itself. A hub shows that a device is in open mode wherever it
   shows the device's Wi-Fi state.
@@ -1812,6 +1814,10 @@ nothing.
   them without an origin. Firmware flag `WIRED_ONLY` marks the SETs refused
   over Wi-Fi (section 9.1.2), and the telemetry push datagram is described
   there.
+- The registry copy follows firmware `908d029` (tag `v1.1.7-beta3`). No
+  command, size or policy class changes. `WIRED_ONLY` now stays on bootloader
+  entry alone, and factory reset no longer turns off wireless control,
+  AirPlay or Bluetooth audio (section 9.1.2).
 - A Console hub may reach a DSPi with a radio (Pico W, Pico 2 W) over the
   firmware's UDP control service, a third device link (section 9.1.2). The
   device object's `link` gains the value `wifi`. Provisioning the token,

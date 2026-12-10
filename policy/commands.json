@@ -32,7 +32,7 @@
     {"id": 534, "name": "STORE.STARTUP", "classes": {"get": "read", "set": "config"}, "note": "replaces 0x96 PRESET_SET_STARTUP"},
     {"id": 544, "name": "STORE.OUTPUT_CONFIG_MODE", "classes": {"get": "read", "set": "config"}, "note": "replaces 0x98 SET_OUTPUT_CONFIG_MODE"},
     {"id": 545, "name": "STORE.OUTPUT_CONFIG_SAVE", "classes": {"set": "config"}, "note": "replaces 0x52 SAVE_OUTPUT_CONFIG"},
-    {"id": 560, "name": "STORE.FACTORY_RESET", "classes": {"set": "config"}, "note": "replaces 0x53 FACTORY_RESET; erases all stored configuration"},
+    {"id": 560, "name": "STORE.FACTORY_RESET", "classes": {"set": "config"}, "note": "replaces 0x53 FACTORY_RESET; resets the live state to defaults, keeping stored presets and radio settings"},
     {"id": 576, "name": "STORE.ALL_PARAMS", "classes": {"get": "read", "set": "control"}, "note": "replaces 0xA1 SET_ALL_PARAMS; rewrites all live parameters under a muted restart; in output-config mode with-preset (STORE.OUTPUT_CONFIG_MODE 1) it also applies output pins, I2S, S/PDIF and ADAT configuration, an accepted trade-off (spec 6.3); it applies PWM quality levels in either mode; exactly the blob size (5920 bytes at wire V38); a bridge routes it to its bulk buffer"},
     {"id": 577, "name": "STORE.ALL_PARAMS_CHUNK", "classes": {"get": "read", "set": "control"}, "note": "replaces 0xA3 SET_ALL_PARAMS_CHUNK; USB only: a bridge gets 0x16 VC_ERR_BLOCKED; a board with a radio also takes it over Wi-Fi (spec 9.1.2)"},
     {"id": 784, "name": "INPUT.SOURCE", "classes": {"get": "read", "set": "control"}, "note": "replaces 0xE0 SET_INPUT_SOURCE; the listening-state choice a control user makes, though it restarts the input"},
