@@ -335,7 +335,7 @@ export enum ParamSource {
   I2C = 9,
   /** Wi-Fi control: another host holding the device's network control, unless the hub's link is wifi (Link spec 8.3). */
   UDP = 10,
-  /** Reserved for a Bluetooth LE control transport, which no firmware implements yet. */
+  /** BLE control: another host holding the device's wireless control, unless the hub's link is ble (Link spec 8.3). */
   BLE = 11,
 }
 

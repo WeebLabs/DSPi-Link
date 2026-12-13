@@ -723,10 +723,10 @@ a name write claims its own echo. The hub's own name writes (section 8.7)
 join the queue too: a rename as the session that asked, an adoption as
 session 0.
 
-A DSPi with a radio may at the same time be controlled over Wi-Fi by
-another host, which the UART never blocks. That host's changes arrive with
-source `UDP` (10), take no entry, and are relayed with `origin` 0 (Link
-spec 8.3).
+A DSPi with a radio may at the same time be controlled over Wi-Fi or
+Bluetooth LE by another host, which the UART never blocks. That host's
+changes arrive with source `UDP` (10) or `BLE` (11), take no entry, and are
+relayed with `origin` 0 (Link spec 8.3).
 
 The hub also watches the notification `seq` byte. On a gap it sends RESYNC
 with reason 0 to every session and marks the snapshot cache stale.

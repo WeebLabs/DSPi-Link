@@ -2,7 +2,7 @@
 
 *Version: 1.3 (draft)*
 *Status: draft. Version 1.3 tracks DSPi firmware 1.1.7, whose vendor commands are paged. dspi-link-js and the ESP32 bridge (`spec/esp32_bridge_spec.md`) implement 1.3; the DSPi Console `feature/dspi-link` branch implements 1.1*
-*Last updated: 2026-12-10 (the change history is in section 13)*
+*Last updated: 2026-12-13 (the change history is in section 13)*
 
 DSPi Link is the local-network protocol through which a **hub** (DSPi Console
 in gateway mode, or a standalone bridge such as an ESP32 wired to a DSPi over
@@ -53,8 +53,8 @@ only where it describes what a hub does with such a device.
 | Term | Meaning |
 |------|---------|
 | Hub | The process that owns the physical link to one or more DSPi devices and serves them over the network. Kinds: `console` (Console in gateway mode, USB, and Wi-Fi for boards with a radio) and `bridge` (standalone microcontroller, UART). |
-| Device link | The path a hub uses to reach one device: `usb`, `uart` or `wifi`. The device's own Wi-Fi control service is UDP and is not Link (section 9.1.2). |
-| Network controller | The one client, at most, that holds a device's UDP control at a time (the holder). A hub with a `wifi` link is the network controller of that device. USB, UART and I2C control are never blocked by it (section 9.1.2). |
+| Device link | The path a hub uses to reach one device: `usb`, `uart`, `wifi` or `ble`. The device's own Wi-Fi control service is UDP, its BLE control service carries the same messages, and neither is Link (sections 9.1.2 and 9.1.3). |
+| Network controller | The one client, at most, that holds a device's wireless control at a time (the holder). Wi-Fi and BLE share that one holder. A hub with a `wifi` or `ble` link is the network controller of that device. USB, UART and I2C control are never blocked by it (sections 9.1.2 and 9.1.3). |
 | Device | One DSPi board, identified by its 16-character serial (`SYS.SERIAL`, 0x0121), which is also the USB `iSerialNumber`. |
 | Command ID | The 16-bit number `(page << 8) \| command` that names one firmware vendor command. The page travels in the high byte of `wIndex` and the command number in `bRequest` (section 8.2). Different pages reuse the same command numbers, so a `bRequest` alone does not name a command. |
 | Legacy device | A device whose firmware predates the paged commands (1.1.6 and older). It does not answer `SYS.PROTOCOL_INFO` (section 7.4). |
@@ -133,7 +133,13 @@ the device's UDP control port. It is not a hub and does not speak Link.
 Clients do not browse it. They reach such a device through a hub that has
 adopted it (section 9.1.2), and the device object then says `link: "wifi"`.
 
-The device takes UDP control from one network client at a time. Its TXT
+A device with BLE control switched on also advertises a Bluetooth LE
+service. It is not a hub either. Clients do not scan for it. They reach the
+device through a hub that connects to it (section 9.1.3), and the device
+object then says `link: "ble"`.
+
+The device takes wireless control from one network client at a time, over
+Wi-Fi or BLE. Its TXT
 record (keys in section 9.1.2) says nothing about who holds control or
 whether the device is in open mode. Only the device's DISCOVER reply
 carries that, and a client of a hub learns it from the device object's
@@ -479,9 +485,9 @@ greys out nothing and the hub still enforces the role. Added in 1.3.
 | `protocol` | The device's vendor protocol version, `major` and `minor` from bytes 4 and 5 of `SYS.PROTOCOL_INFO` (0x0110). Absent for a legacy device. Added in 1.3. |
 | `inputs` | Compile-time input count if the hub knows it; else omitted. A client that needs the channel layout and finds `inputs` missing reads it from the bulk header (`STORE.ALL_PARAMS`). |
 | `wire_version` | From the bulk header, if the hub has read it; else omitted. Clients must still read it themselves. |
-| `state` | `online`, `offline` (known device currently unplugged; handle retained for 60 s), `updating` (firmware install in progress). A `wifi` device held by another network controller stays listed `offline` for as long as the hub can still see it (section 9.1.2). |
-| `link` | `usb`, `uart` or `wifi`: the path the hub uses to reach the device now. Tells a client what to expect for latency and bulk timing, and over `wifi` that a few commands are refused (section 9.1.2). A device the hub reaches both over USB and over Wi-Fi is one device object, and `device.changed` reports a change of `link`. `wifi` added in 1.3. |
-| `offline_reason` | Why the device is `offline`, when the hub knows: `in_use` (another network controller holds the device), `taken` (another network controller took control from this hub), `auth` (the device refused the hub's token), `disabled` (the device's Wi-Fi control is off) or `unreachable` (no answer). Present only while `state` is `offline`. A client shows an unknown value as a plain offline. Only a `wifi` device carries it in this version (section 9.1.2). Added in 1.3. |
+| `state` | `online`, `offline` (known device currently unplugged; handle retained for 60 s), `updating` (firmware install in progress). A `wifi` or `ble` device held by another network controller stays listed `offline` for as long as the hub can still see it (section 9.1.2). |
+| `link` | `usb`, `uart`, `wifi` or `ble`: the path the hub uses to reach the device now. Tells a client what to expect for latency and bulk timing, and over `wifi` and `ble` that a few commands are refused (sections 9.1.2 and 9.1.3). A device the hub can reach over several links is one device object on one link at a time, chosen by the hub, and `device.changed` reports a change of `link` (section 9.1.4). `wifi` and `ble` added in 1.3. |
+| `offline_reason` | Why the device is `offline`, when the hub knows: `in_use` (another network controller holds the device), `taken` (another network controller took control from this hub), `auth` (the device refused the hub's token), `disabled` (the device's Wi-Fi or BLE control is off) or `unreachable` (no answer). Present only while `state` is `offline`. A client shows an unknown value as a plain offline. Only a `wifi` or `ble` device carries it in this version (sections 9.1.2 and 9.1.3). Added in 1.3. |
 | `holder` | With `offline_reason` `in_use` or `taken`: who holds the device's control, as `{"name": "<display name>", "id": "<16 hex digits>"}`. `id` is absent when the holder is anonymous, and `holder` is `null` once the device is free. A hub's `id` is the first 16 hex digits of its `hid` with the dashes removed, so a client can find the hub that holds the device (section 9.1.2). Added in 1.3. |
 | `locked_by` | Session id holding an exclusive lock, or `null`. |
 
@@ -658,9 +664,10 @@ copies the UF2 and
 waits for the device to re-enumerate with the expected version. The device is
 `updating` throughout and `device.changed` fires at each state.
 
-A hub answers `fw.install` for a device whose `link` is `wifi` with `err`
-`unsupported`, because the firmware refuses bootloader entry over Wi-Fi
-(section 9.1.2). The user connects the board over USB first.
+A hub answers `fw.install` for a device whose `link` is `wifi` or `ble` with
+`err` `unsupported`, because the firmware refuses bootloader entry over Wi-Fi
+and BLE (sections 9.1.2 and 9.1.3). The user connects the board over USB
+first.
 
 `version` is the release tag without its `v`: `1.1.8` for a final release,
 `1.1.8-beta2` for a beta. Two betas of one patch report the same `fw`, so
@@ -835,8 +842,8 @@ firmware stops itself 5 s after the last read.
 
 **The configuration event is attributed.** `NOTIFY_EVT_RTA_CONFIG` (0x0D,
 notification spec section 3.9) is a host-sourced event when its source byte,
-at offset 16, is `HOST_SET`, `BULK_SET`, (over a bridge) `UART` or (over a
-`wifi` link) `UDP`, and the hub
+at offset 16, is `HOST_SET`, `BULK_SET`, (over a bridge) `UART`, (over a
+`wifi` link) `UDP` or (over a `ble` link) `BLE`, and the hub
 attributes it to the session whose `MEAS.RTA_CONFIG` SET it answers, exactly as
 it attributes `PARAM_CHANGED` (section 8.3). That attribution is how a client
 tells its own echo from another session's change. A hub relays the packet
@@ -899,10 +906,10 @@ treats it as a final refusal.
 | 0x04 | BULK_LOCKED | Bulk buffer owned by another transport, or a bulk apply pending. Retry. |
 | 0x05 | CRC_ERROR | The device received a damaged frame from the hub and did not run it. Retry. A hub sends this only when the device says so; a damaged answer from the device, to a command that may have run, is reported as `TIMEOUT`, so a retry never repeats a command that ran. |
 | 0x06 | OVERSIZE | Payload too large for the device transport. |
-| 0x07 | FRAME_ERROR | Malformed frame between bridge and device, or malformed datagram between hub and device over Wi-Fi. |
-| 0x08 | AUTH | Wi-Fi only: the hub's token is wrong. Never forwarded. The hub takes the device offline (section 9.1.2). |
-| 0x09 | DISABLED | Wi-Fi only: the device's Wi-Fi control is switched off. Never forwarded. The hub takes the device offline (section 9.1.2). |
-| 0x0A | IN_USE | Wi-Fi only: another network controller holds the device and the request did not run. Never forwarded. The hub takes the device offline (section 9.1.2). |
+| 0x07 | FRAME_ERROR | Malformed frame between bridge and device, or malformed message between hub and device over Wi-Fi or BLE. |
+| 0x08 | AUTH | Wi-Fi and BLE only: the hub's token is wrong. Never forwarded. The hub takes the device offline (sections 9.1.2 and 9.1.3). |
+| 0x09 | DISABLED | Wi-Fi and BLE only: the device's control on that link is switched off. Never forwarded. The hub takes the device offline (sections 9.1.2 and 9.1.3). |
+| 0x0A | IN_USE | Wi-Fi and BLE only: another network controller holds the device and the request did not run. Never forwarded. The hub takes the device offline (sections 9.1.2 and 9.1.3). |
 | 0x10 | VC_ERR_UNKNOWN | No such command on this device's build (for example an RP2350-only command on an RP2040). |
 | 0x11 | VC_ERR_DIRECTION | The command has no GET, or no SET. |
 | 0x12 | VC_ERR_LENGTH | Wrong SET payload length. |
@@ -973,7 +980,7 @@ Rules:
   payload must have exactly a length the command accepts.
 - **Ordering.** The hub executes commands for one device strictly in arrival
   order across all sessions and answers a session's commands in the order it
-  sent them. Commands for different devices may interleave. A client may keep
+  sent them, apart from coalesced value writes (section 9.1.3). Commands for different devices may interleave. A client may keep
   up to `max_inflight` requests outstanding per device; the hub answers
   `RATE_LIMITED` beyond that.
 - **GET length.** A client sends the `wLength` it wants, never 0: over USB a
@@ -985,13 +992,15 @@ Rules:
   the blob size (6136 bytes for wire formats 32 and 34, 6252 for 35, 6284 for 36, 6292 for 37, 5920 for 38). Clients never use the
   chunked form `STORE.ALL_PARAMS_CHUNK` (0x0241) over Link; how the hub moves
   the blob to the device is its own business (single-shot on macOS, chunked
-  on a Windows hub, one UART frame on a bridge, 512-byte chunks over Wi-Fi).
+  on a Windows hub, one UART frame on a bridge, 512-byte chunks over Wi-Fi,
+  256-byte chunks over BLE).
 - **Timeouts.** The hub waits long enough for its link to the device, then
   answers `TIMEOUT`. Over USB that is at least 2 s for a response and 5 s
   for bulk. A hub whose link has known, bounded timing may wait less, and
   its own specification gives the figures; a bridge on a 1 Mbaud UART waits
   about 160 ms, 280 ms for bulk (`esp32_bridge_spec.md` section 7.2). Over
-  Wi-Fi a hub gives up after about 2.3 s of resends (section 9.1.2).
+  Wi-Fi a hub gives up after about 2.3 s of resends (section 9.1.2), and
+  over BLE after about 6 s (section 9.1.3).
   Flash-writing commands can blind the device for about 45 ms; hubs must
   not treat one timeout as a device loss.
 - **Bootloader entry (`SYS.ENTER_BOOTLOADER`, 0x0130)** is `config` class. After it, the hub reports
@@ -1013,7 +1022,8 @@ Offset  Size  Field     Meaning
 ```
 
 The hub relays every non-idle packet from the device's notification channel
-(USB EP 0x83, UART type 0x40 frames, or Wi-Fi notification datagrams) to
+(USB EP 0x83, UART type 0x40 frames, or Wi-Fi notification datagrams and
+their BLE twins) to
 every authenticated session.
 Clients parse `packet` exactly per `notification_protocol_v2_spec.md`. v1
 legacy packets are never relayed; every v1 event has a v2 twin.
@@ -1032,9 +1042,13 @@ else.
 Over a `wifi` link the hub's own writes come back with source `UDP` (10)
 instead of `HOST_SET`, so that hub consumes an entry for `UDP` and
 `BULK_SET`, and not for `HOST_SET` or `UART`, which then come from a wired
-host. A hub whose link is `usb` or `uart` never consumes an entry for `UDP`:
-such a packet comes from another host that holds the device's Wi-Fi control
-(section 9.1.2), and the hub relays it with `origin` 0. Added in 1.3.
+host. Over a `ble` link they come back with source `BLE` (11,
+`PARAM_SRC_BLE`), and that hub consumes an entry for `BLE` and `BULK_SET`
+in the same way. A hub consumes an entry only for the source of its own
+link. Any other wireless source comes from another host that holds the
+device's wireless control (sections 9.1.2 and 9.1.3), so a hub whose link is
+`usb` or `uart` never consumes an entry for `UDP` or `BLE`, and relays such
+a packet with `origin` 0. Added in 1.3.
 
 A gap in the Link `tag` sequence, or a gap in the firmware `seq`, means the
 session missed events; the client re-reads state (`device.snapshot` or
@@ -1110,7 +1124,8 @@ state) rather than an error. The client re-reads state.
   legacy device as section 7.4 requires.
 - Relays EP 0x83 packets and keeps the snapshot cache.
 - Implements `fw_install`, `lock`, `snapshot`, `rename`, `web`.
-- May also reach boards with a radio over Wi-Fi (section 9.1.2).
+- May also reach boards with a radio over Wi-Fi (section 9.1.2) and over
+  Bluetooth LE (section 9.1.3), choosing the link as section 9.1.4 says.
 
 ### 9.1.1 Windows Console hub
 
@@ -1151,7 +1166,7 @@ none of which are visible to clients:
 
 ### 9.1.2 Wi-Fi device link
 
-*Added in 1.3. Last updated: 2026-12-10 (firmware `908d029`: only bootloader entry is wired-only, factory reset keeps radio settings). Previously 2026-12-09 (telemetry push datagram, the wired-only list as the firmware registry flags it, policy rows for the RADIO page). Previously 2026-12-06 (one network controller at a time, open mode, firmware DISCOVER reply of 97 bytes).*
+*Added in 1.3. Last updated: 2026-12-13 (firmware `fc34093`: the same messages also travel over BLE (section 9.1.3) and share one holder, open mode is on by default, DISCOVER byte 7 bit 0 and byte 64 bit 2, telemetry over BLE; the choice between links moves to section 9.1.4). Previously 2026-12-10 (firmware `908d029`: only bootloader entry is wired-only, factory reset keeps radio settings). Previously 2026-12-09 (telemetry push datagram, the wired-only list as the firmware registry flags it, policy rows for the RADIO page). Previously 2026-12-06 (one network controller at a time, open mode, firmware DISCOVER reply of 97 bytes).*
 
 A DSPi built for a Pico W or Pico 2 W can be controlled over Wi-Fi through
 its UDP control service. A Console hub may reach such a device that way, as
@@ -1188,17 +1203,21 @@ and handles the device as this section says.
 
 **Wi-Fi control, the token and open mode.** Wi-Fi control is off by default.
 It can be switched on only over USB, with the `RADIO.CTRL_CONFIG` SET
-(0x0D40). The device then runs in one of two modes.
+(0x0D40), enable bit 0x01. The device then runs in one of two modes, which
+apply to BLE control (bit 0x02, section 9.1.3) in the same way.
 
-- **Token mode** (the default). `RADIO.CTRL_TOKEN` (0x0D41) stores an 8-byte
+- **Token mode.** `RADIO.CTRL_TOKEN` (0x0D41) stores an 8-byte
   token, and every request but DISCOVER must carry it. It is an access
   check, not encryption: it crosses the network in the clear in every
   request, which the threat model of section 6.4 accepts.
-- **Open mode** (enable bit 0x04 of `RADIO.CTRL_CONFIG`, off by default,
-  settable over USB only). The device accepts every request without checking
-  the token, and its bad-token rate limit does not apply. A token may stay
+- **Open mode** (enable bit 0x04 of `RADIO.CTRL_CONFIG`, settable over USB
+  only). It is **on by default**: a device's radio settings start with it on
+  and Wi-Fi control off, and `RADIO.WIFI_FORGET` scope 1 returns them to
+  that. A device whose radio settings were stored by older firmware keeps
+  the bit it stored. The device accepts every request without checking the
+  token, and its bad-token rate limit does not apply. A token may stay
   provisioned and is not checked. Open mode changes nothing while Wi-Fi
-  control is off.
+  and BLE control are both off.
 
 A hub handles the token as follows.
 
@@ -1245,12 +1264,12 @@ hub reads the fields it knows and ignores any that follow.
 | 1 | 1 | Platform, 0 RP2040, 1 RP2350 |
 | 2 | 4 | Firmware major, minor, patch, beta |
 | 6 | 1 | Vendor protocol major |
-| 7 | 1 | Flags: bit 1 a token is provisioned. Bit 0 is set in both modes; it does not report open mode. |
+| 7 | 1 | Flags: bit 0 a token is required (clear while open mode is live), bit 1 a token is provisioned. Read open mode from offset 64. |
 | 8 | 6 | Radio MAC |
 | 14 | 2 | UDP control port |
 | 16 | 32 | Device name, UTF-8, NUL padded |
 | 48 | 16 | Serial, ASCII, the same 16 characters as `SYS.SERIAL` |
-| 64 | 1 | Holder flags: bit 0 open mode on, bit 1 control held |
+| 64 | 1 | Holder flags: bit 0 open mode on, bit 1 control held, bit 2 the holder is on BLE |
 | 65 | 8 | Holder's client ID, zero while free or held by an anonymous client |
 | 73 | 24 | Holder's display name, UTF-8, NUL padded |
 
@@ -1267,6 +1286,7 @@ request.
 
 **One network controller.** The device takes UDP control from one network
 client at a time, the holder, and sends notifications to the holder only.
+Wi-Fi and BLE share this one holder, under the same rules (section 9.1.3).
 USB, UART and I2C control are never blocked and work alongside the holder.
 For each Wi-Fi device it adopts, the hub is one network client, and its
 Link sessions reach the device only through it. The device's rules, in
@@ -1313,8 +1333,8 @@ HELLO to every device.
   sent the device nothing for 3 s, it sends HELLO with its identity and the
   take flag clear. This leaves at least three chances inside the lapse.
 - **Releasing.** A hub that deliberately stops using a device it holds sends
-  BYE: when it shuts down, when the device attaches over USB, and when its
-  user removes the device from the hub. It does not wait for the reply
+  BYE: when it shuts down, when it moves the device to USB (section 9.1.4),
+  and when its user removes the device from the hub. It does not wait for the reply
   beyond the usual resends.
 - **Losing control.** A control-taken notice, or `IN_USE` to any request
   while the hub believed it held control, means another client has taken
@@ -1330,7 +1350,7 @@ every hub and every other network client must follow it.
 
 - A hub sets the take flag only on a person's explicit request, made at the
   moment of the request, for that device. No timer, retry, reconnect,
-  failover or start-up path may set it.
+  change of link or start-up path may set it.
 - After losing control, a hub does not claim the device again, even once
   DISCOVER shows it free, until a person asks it to. Until then the device
   stays listed `offline` with `offline_reason` `taken`, and the hub updates
@@ -1367,8 +1387,8 @@ Otherwise it tells the user that control can be taken at the hub.
 - The hub forwards the reply status as section 8.1 says. While a USB host
   is mid-transfer the device answers `0x01 BUSY`, which the client retries.
 
-**Wired-only commands.** The device refuses some commands over Wi-Fi with
-`0x16 VC_ERR_BLOCKED`, and the hub forwards it. Since firmware `908d029`
+**Wired-only commands.** The device refuses some commands over Wi-Fi and
+BLE with `0x16 VC_ERR_BLOCKED`, and the hub forwards it. Since firmware `908d029`
 the registry flags one SET `WIRED_ONLY`: bootloader entry
 (`SYS.ENTER_BOOTLOADER`, 0x0130). Factory reset, every pin assignment, the
 I2S clock pins and modes, MCK, control surface bindings and the Wi-Fi
@@ -1377,8 +1397,10 @@ settings alone, so the link survives it. A `RADIO.WIFI_ENABLE` SET of 0
 takes the device off the network and a `RADIO.WIFI_COUNTRY` SET restarts
 its radio, so either may go unanswered. Every USB-only command is refused
 too, which includes `MEAS.RTA_BANDS_ALL` (0x0926), the Wi-Fi network setup,
-the token, `RADIO.RESTART`, the `RADIO.CTRL_CONFIG`, `RADIO.BT_CONFIG` and
-`RADIO.AIRPLAY_CONFIG` SETs and the UART and I2C transport config SETs. Clients behind a Wi-Fi link poll
+the token, `RADIO.RESTART`, the `RADIO.CTRL_CONFIG`, `RADIO.BT_CONFIG`,
+`RADIO.BT_AAC_CONFIG` and `RADIO.AIRPLAY_CONFIG` SETs and the UART and I2C
+transport config SETs. So no wireless client can switch Wi-Fi or BLE control
+on or off. Clients behind a wireless link poll
 `MEAS.RTA_BANDS` (0x0923) per channel, as behind a bridge. The firmware's
 architecture document lists every refused command. A client treats 0x16 as a
 final refusal and may tell the user to connect the board over USB.
@@ -1413,37 +1435,26 @@ control it sends RESYNC reason 1, since notifications in the gap are lost.
 **Telemetry push.** A holder may subscribe with the `RADIO.TELEMETRY` SET
 (0x0D47, 10 bytes). The device then sends it one telemetry datagram per
 interval, carrying the replies of a fixed set of display GETs (`MEAS.LEVELS`,
-`MEAS.RTA_BANDS` per channel and a few status reads) byte for byte. The
-device refuses the SET with `0x16` on every other transport, so only a hub
-with a `wifi` link can use it. The datagram is not a notification: a hub
+`MEAS.RTA_BANDS` per channel and a few status reads) byte for byte. A BLE
+holder may subscribe too, with an interval of at least 250 ms (section
+9.1.3). The device refuses the SET with `0x16` on USB, UART and I2C, so only
+a hub with a `wifi` or `ble` link can use it. The datagram is not a notification: a hub
 never relays it as a NOTIFY frame. A hub that subscribes may answer the
 covered GETs, its own and its sessions' polls alike, from the latest push
 instead of sending them to the device. The firmware's architecture document
 ("Telemetry push") gives the subscription and section layouts.
 
-**One device, two links.** A device the hub reaches over USB and over Wi-Fi
-at once is one device object with one handle, keyed by serial. USB wins.
+**One device, several links.** A device the hub can reach over USB, Wi-Fi
+and BLE is one device object with one handle, keyed by serial, on one link
+at a time. Section 9.1.4 gives the order of preference and when a hub may
+change link in place.
 
-- While the device is attached over USB, `link` is `usb` and the hub sends
-  it nothing over Wi-Fi beyond DISCOVER. If the hub held Wi-Fi control when
-  USB attached, it sends BYE first, so the device is free for another
-  network client.
-- When USB detaches, the hub tries the Wi-Fi path at once, claiming as at
-  adoption. If the device answers `OK` within 2 s it stays `online` with the
-  same handle, `device.changed` reports `link: "wifi"`, and every session
-  gets RESYNC reason 1. If it answers `IN_USE`, it goes `offline` with
-  `offline_reason` `in_use`. Otherwise it goes `offline` as on any detach,
-  and a successful claim within the 60 s retention brings it back with its
-  handle.
-- When USB returns, the hub moves back the same way and sends BYE. Polls
-  and locks survive a change of link. A command in flight on the old link
-  completes with `NO_DEVICE` or `TIMEOUT`, and the hub does not replay it.
-
-While the hub reaches a device over USB, another host may hold its Wi-Fi
-control. Both are allowed at once, and both see every change.
+While the hub reaches a device over USB, another host may hold its wireless
+control, over Wi-Fi or BLE. Both are allowed at once, and both see every
+change.
 
 - Link clients receive the other host's changes as NOTIFY frames with
-  `origin` 0 and source byte `UDP` (10).
+  `origin` 0 and source byte `UDP` (10) or `BLE` (11).
 - The other host receives the Link clients' changes as notifications with
   source `HOST_SET`.
 - The two can still interleave writes to one parameter. Link locks (section
@@ -1481,7 +1492,8 @@ with room left for commands, as a bridge does (section 9.2).
 - In token mode, anyone on the network who sees one request has the token,
   and with it can take control. Link's roles and PIN protect only the path
   through the hub.
-- In open mode, anyone on the network can take control of the device, or
+- In open mode, which is the firmware default, anyone on the network (or in
+  Bluetooth range, while BLE control is on) can take control of the device, or
   present the holder's client ID (published by DISCOVER) from a new socket
   and move control to itself silently, with no notice to the hub. They can
   then do anything the UDP protocol allows, which is everything but
@@ -1491,12 +1503,12 @@ with room left for commands, as a bridge does (section 9.2).
   shows the device's Wi-Fi state.
 - Open mode, like the token, is set only over USB. The `RADIO.CTRL_CONFIG`
   SET is *config*, so only an `admin` session can switch it through a USB
-  hub.
+  hub. The same holds for the Wi-Fi and BLE enable bits.
 
-**Hub kinds.** Only Console hubs offer Wi-Fi links in this version. A bridge
-reaches its device over UART, which no network controller ever blocks (section
-9.2). Any hub that later offers a Wi-Fi link follows this whole section,
-the rule against taking control back first of all.
+**Hub kinds.** Only Console hubs offer Wi-Fi and BLE links in this version.
+A bridge reaches its device over UART, which no network controller ever
+blocks (section 9.2). Any hub that later offers a Wi-Fi or BLE link follows
+this whole section, the rule against taking control back first of all.
 
 **Decisions awaiting the owner.** Each of the following is this draft's
 recommendation, not yet confirmed.
@@ -1524,9 +1536,10 @@ recommendation, not yet confirmed.
    1200 ms waits (about 2.3 s to `TIMEOUT`), in place of the earlier draft's
    four sends 250 ms apart (about 1 s). DSPi Console implements these
    figures (`WiFiTuning.resendSchedule`).
-7. Hub timers: the 3 s HELLO, the 3 s DISCOVER while a device is in use,
-   and the 2 s USB-to-Wi-Fi failover window. These are hub choices, not
-   firmware figures. Only the 10 s lapse comes from the firmware.
+7. Hub timers: the 3 s HELLO and the 3 s DISCOVER while a device is in
+   use. These are hub choices, not firmware figures. Only the 10 s lapse
+   comes from the firmware. The USB-to-Wi-Fi failover window of earlier
+   drafts is gone: a hub no longer fails over from USB (section 9.1.4).
 8. Firmware without the one-controller rules. Recommended: a hub skips a
    device whose DISCOVER reply is shorter than 97 bytes. Such firmware was
    never released.
@@ -1539,6 +1552,180 @@ recommendation, not yet confirmed.
     *config*. The exception is `RADIO.BT_REMOTE` (0x0D56), a play, pause or
     track press sent to the connected phone, which is *control* like
     `ROUTE.USER_MUTE`. The alternative is *config* like the rest of the page.
+
+### 9.1.3 Bluetooth LE device link
+
+*Added in 1.3. Last updated: 2026-12-13 (firmware `a379cce`, `e88a93d` and `fc34093`: BLE control).*
+
+A DSPi with a radio can also be controlled over Bluetooth Low Energy. A
+Console hub may reach such a device that way, as a fourth device link, and
+reports it with `link: "ble"`. The device does not speak Link over BLE
+either. Every BLE message is byte for byte a message of the UDP protocol of
+section 9.1.2: the same request and reply headers, token, HELLO, BYE,
+DISCOVER, notifications, control-taken notice and telemetry push. Only the
+carrier changes, so the hub translates exactly as for `wifi`.
+
+The firmware's `Documentation/Features/ble_control_spec.md` specifies the
+carrier: advertising, the GATT service, MTU, fragmentation, ordering and the
+idle disconnect. This section gives only what a hub must do differently
+from section 9.1.2. Everything in section 9.1.2 applies over BLE unless this
+section says otherwise.
+
+**Enabling.** BLE control is off by default. It is bit 0x02 of the
+`RADIO.CTRL_CONFIG` SET (0x0D40), which is USB only, as for Wi-Fi control.
+The two bits are independent: BLE control works with Wi-Fi control off and
+with the device off the network. The token and open mode (section 9.1.2) are
+shared by both, so a device in token mode needs the same token over BLE.
+Flag 16 of the `RADIO.CTRL_CONFIG` GET says BLE control is running, and
+`RADIO.BLE_STATUS` (0x0D48, GET only, any transport) reports the link.
+
+**Discovery and identity.** The device advertises its service only while BLE
+control is on and no central is connected. The advertisement carries no
+serial. A hub identifies a device by connecting and sending DISCOVER, which
+needs no token and never claims control, and reads the serial at offset 48.
+It then adopts the device under the same rules as over Wi-Fi: only with a
+token it provisioned itself, or in open mode once its local user has chosen
+the device. While a central is connected the device advertises to no one
+else, so a hub disconnects as soon as it stops using the link. The device
+also drops a central that has sent no request for 30 s.
+
+**One holder for Wi-Fi and BLE.** The device has one holder of wireless
+control, whichever link it came in on. A BLE client and a Wi-Fi client
+contend for it exactly as two Wi-Fi clients do (section 9.1.2, "One network
+controller").
+
+- A wireless client is told who holds control: the reply to a refused HELLO
+  carries the holder's name, and DISCOVER carries it too, with byte 64 bit 2
+  set while the holder is on BLE. It may take control only with the take
+  flag, on a person's request (section 9.1.2).
+- A displaced holder gets one control-taken notice on its own link, Wi-Fi or
+  BLE. The rule against taking control back holds across links. A hub that
+  lost control on one link does not claim the device on its other link.
+- A HELLO carrying the holder's client ID moves control silently, from either
+  link to the other. A hub therefore uses the same client ID on both links,
+  which section 9.1.2 already requires.
+- A BLE disconnect frees a BLE holder at once.
+- USB, UART and I2C are never part of this arrangement. They are never
+  blocked and work alongside the holder.
+
+**Attribution.** A change made over BLE carries source `BLE` (11,
+`PARAM_SRC_BLE`). A hub with a `ble` link attributes that source to its own
+sessions' writes, as a hub with a `wifi` link does for `UDP` (sections 7.15
+and 8.3). Any other hub relays it with `origin` 0.
+
+**A slow link.** On the measured link (Pico W, macOS central) a round trip
+takes about 60 ms, and the device takes one request at a time. That is about
+16 requests a second, against a few hundred over Wi-Fi.
+
+- **One request in flight.** A second request before the first reply is
+  complete is dropped or cuts that reply off. The Link router already
+  serialises per device (section 8.2).
+- **Coalesce repeated value writes.** A hub should send only the newest of
+  a session's waiting SETs to one command and address, and answer each
+  superseded SET with the status of the write that replaced it. Only plain
+  value writes merge. A zero-length SET, a bulk transfer, or a command that
+  writes flash, restarts something or is USB only never merges. Without
+  this, a dragged control leaves the device seconds behind. A superseded
+  SET is answered after the commands queued behind it, the one exception to
+  the answer order of section 8.2.
+- **Prefer push telemetry.** The `RADIO.TELEMETRY` SET (0x0D47) works over
+  BLE, with an interval of at least 250 ms. The device raises a shorter one
+  to 250 ms, and the GET shows the interval in use. A push is at most 276
+  bytes, so a full set of sections generally comes in two parts. A hub
+  answers covered polls from the latest push, as over Wi-Fi (section 9.1.2),
+  and grants other polls with room left for commands.
+- **Sizes.** A request is at most 276 bytes, so a SET carries at most 256
+  bytes and a GET returns at most 268. Every ordinary command fits.
+- **Bulk.** The hub moves the bulk block with `STORE.ALL_PARAMS_CHUNK` in
+  256-byte chunks in both directions, under the chunk rules of section
+  9.1.2. The device cuts a longer GET chunk to 268 bytes without an error, so
+  the hub advances by the length it received. The 5920-byte V38 block takes
+  about 1.5 s.
+- **Resends.** The link layer retransmits, so a message is lost only when
+  the device drops it. The firmware recommends a resend after 1 s with the
+  same seq. DSPi Console waits 1, 2 and 3 s across three sends, about 6 s
+  before `TIMEOUT`. A disconnect ends every outstanding request at once.
+
+**Notifications and liveness.** The hub relays each notification message as
+a NOTIFY frame, as over Wi-Fi. Over BLE the device sends each notification
+exactly once while the link and the holder stay the same, though a client
+must still tolerate a repeated firmware `seq`. The 3 s HELLO keeps both
+control (10 s lapse) and the connection (30 s idle disconnect). A disconnect
+counts as no answer under section 9.1.2, "Liveness".
+
+**Security.** The link is never encrypted and the device does not pair. A
+hub must not pair or bond with it. In token mode the token crosses the air in
+every request, so anyone in radio range with a sniffer can capture it. In
+open mode anyone in range can take control. The rest of section 9.1.2,
+"Security", applies.
+
+**Hosts without Bluetooth.** BLE is optional for every hub. A host with no
+Bluetooth radio, or whose user has not granted Bluetooth permission, never
+offers a `ble` link, and nothing else changes. DSPi Console asks for
+Bluetooth permission only once it knows of a device with BLE control on.
+
+**Hub kinds.** Only Console hubs offer BLE links in this version. A bridge
+does not (section 9.2).
+
+### 9.1.4 One device, several links
+
+*Added in 1.3. Last updated: 2026-12-13 (owner decision: a hub never fails over from USB, and may move in place between Wi-Fi and BLE and up to USB. Replaces the paragraph "One device, two links" of section 9.1.2).*
+
+A device the hub can reach over more than one of USB, Wi-Fi and BLE is one
+device object with one handle, keyed by serial. The hub uses one link for it at a time.
+
+**One route, chosen by the hub.** The order of preference is USB, then
+Wi-Fi, then BLE. A hub lists each device once and picks the link itself.
+`link` in the device object reports the link in use. Clients do not choose
+between a hub's links, and this version defines no message for it. A client
+that can see the same serial on two hubs chooses between hubs, as section
+9.1.2 ("Taking control") says.
+
+**A link change never changes the board.** Whatever link the hub moves to,
+the session stays on the same serial and the same handle.
+
+**While on USB.** `link` is `usb`, and the hub holds no wireless control of
+the device. Over Wi-Fi it sends nothing beyond DISCOVER, and it keeps no BLE
+connection to the device open.
+
+**USB lost means the device is disconnected.** A hub must not fail over in
+place from USB to a wireless link. Losing USB almost always means the board
+lost power.
+
+- The hub handles the loss as any detach. Commands in flight complete with
+  `NO_DEVICE`, polls end (section 7.6), and the device goes `offline` with
+  its handle retained for 60 s, then `device.removed`.
+- If the device reappears on any link, it arrives as a device arriving. Over
+  Wi-Fi or BLE the hub adopts it as section 9.1.2 says, never with the take
+  flag. Within the 60 s retention it comes back `online` under its handle
+  with RESYNC reason 1, and after it with `device.added`.
+
+**Moving in place.** A hub may move a device in place between Wi-Fi and BLE,
+and from either up to USB when USB appears.
+
+- The hub takes control on the new link before it leaves the old one. To a
+  wireless link it sends HELLO with its usual identity and the take flag
+  clear, which moves control silently because the client ID matches. To USB
+  it attaches the device and checks `SYS.SERIAL` against the device it
+  holds. Then it stops using the old link: BYE when the old link is wireless
+  and the new one is USB, and a disconnect when the old link is BLE.
+- Once the new link holds control, the hub sends nothing more on the old
+  wireless link. A HELLO there with the same client ID would move control
+  back.
+- On success the device stays `online` with the same serial and handle,
+  `device.changed` reports the new `link`, and every session gets RESYNC
+  reason 1. Sessions, polls and locks are kept. A command in flight on the
+  old link completes with `NO_DEVICE` or `TIMEOUT`, and the hub does not
+  replay it.
+- If the new link refuses or does not answer, the hub stays on the old one.
+- If the wireless link in use goes quiet, the hub may claim the device on
+  its other wireless link the same way, without the take flag, and keep it
+  in place if that succeeds. A refusal there ends the attempt, because the
+  two links share one holder. Otherwise the device goes `offline` as
+  section 9.1.2, "Liveness", says.
+- A hub that has lost control, or found another client holding it
+  (`offline_reason` `taken` or `in_use`), never tries its other link to get
+  it (section 9.1.3).
 
 ### 9.2 Bridge hub (UART)
 
@@ -1575,11 +1762,11 @@ recommendation, not yet confirmed.
   the bandwidth for commands and notifications (about 40000 bps at 1 Mbaud).
 - Omits `fw_install`. Firmware updates for a bridged device need physical USB
   access until the firmware gains a UART-side update path.
-- Reaches its device over UART only, and does not offer a Wi-Fi device link
-  (section 9.1.2). No network controller ever blocks the UART, so a bridge
-  keeps working while another host holds the device's Wi-Fi control, and it
-  relays that host's changes with source `UDP` (10) and `origin` 0 (section
-  8.3).
+- Reaches its device over UART only, and does not offer a Wi-Fi or BLE
+  device link (sections 9.1.2 and 9.1.3). No network controller ever blocks
+  the UART, so a bridge keeps working while another host holds the device's
+  wireless control, and it relays that host's changes with source `UDP`
+  (10) or `BLE` (11) and `origin` 0 (section 8.3).
 - Stores tokens, the hub id, the hub name and device names in non-volatile
   storage. Stored device names follow the order and adoption rules of section
   7.4; for name-capable firmware they are only a fallback.
@@ -1630,8 +1817,8 @@ The 1.2 table, keyed by `code` (the 1.1.6 opcode), is retired.
 4. Binary: `flags` bits and reserved bytes are 0 when sent and ignored when
    received; unknown frame types are dropped or answered `UNSUPPORTED`.
 5. Status codes 0x00..0x7F are the firmware's and are forwarded verbatim,
-   apart from the Wi-Fi access statuses 0x08, 0x09 and 0x0A, which the hub
-   consumes (section 9.1.2). Link codes live at 0x80 and above.
+   apart from the wireless access statuses 0x08, 0x09 and 0x0A, which the hub
+   consumes (sections 9.1.2 and 9.1.3). Link codes live at 0x80 and above.
 6. Firmware compatibility is otherwise not Link's concern. A client gates
    features on the device's own reports (`SYS.PAGE_LIST`,
    `SYS.PAGE_COMMANDS`, `SYS.COMMAND_INFO`, `SYS.PLATFORM` and the bulk
@@ -1714,7 +1901,8 @@ A hub is conformant when it:
 - [ ] implements poll subscriptions with fan-out and stops polling when unsubscribed;
 - [ ] classifies every command it forwards by command ID and direction, and fails safe on unknown ones;
 - [ ] keeps handles stable, emits `device.added/removed/changed`;
-- [ ] if it offers Wi-Fi links, adopts only devices whose token it provisioned over USB or that its user chose in open mode, never reveals the token, keeps one request in flight with same-seq resends, lists a device seen on both links once, identifies itself with a stable client ID and its own name, keeps control with HELLO, releases it with BYE, reports `offline_reason` and `holder`, and never sets the take flag without a person's request (section 9.1.2);
+- [ ] if it offers Wi-Fi or BLE links, adopts only devices whose token it provisioned over USB or that its user chose in open mode, never reveals the token, keeps one request in flight with same-seq resends, identifies itself with the same stable client ID and its own name on every link, keeps control with HELLO, releases it with BYE, reports `offline_reason` and `holder`, and never sets the take flag without a person's request (sections 9.1.2 and 9.1.3);
+- [ ] lists a device it can reach over several links once, picks the link in the order USB, Wi-Fi, BLE, never fails over from USB, and moves between links in place only by taking control on the new link first (section 9.1.4);
 - [ ] closes with the defined codes and survives client reconnect storms.
 
 A client is conformant when it:
@@ -1837,6 +2025,31 @@ nothing.
   link is `wifi` (sections 7.15 and 8.3).
 - `fw.install` for a `wifi` device answers `unsupported` (section 7.8).
 - A device's own `_dspi._udp` service is not a hub (section 3.4).
+- A Console hub may also reach a DSPi with a radio over Bluetooth LE, from
+  firmware `a379cce`, `e88a93d` and `fc34093` (section 9.1.3). The device
+  object's `link` gains the value `ble`. BLE carries the same messages as
+  the Wi-Fi link, Wi-Fi and BLE share one holder of control, writes over BLE
+  carry source `BLE` (11), which only a hub whose link is `ble` attributes
+  (sections 7.15 and 8.3), and `fw.install` for a `ble` device answers
+  `unsupported`. A host without Bluetooth never offers the link. Additive
+  under section 10.
+- A hub picks one link per device, in the order USB, Wi-Fi, BLE, and clients
+  do not choose. Losing USB takes the device offline: a hub no longer fails
+  over in place from USB to Wi-Fi. It may move a device in place between
+  Wi-Fi and BLE, and up to USB, taking control on the new link first
+  (section 9.1.4, which replaces "One device, two links" in section 9.1.2).
+- Corrections to section 9.1.2: open mode is on by default, the telemetry
+  push also works over BLE (250 ms floor), and DISCOVER byte 7 bit 0 is
+  clear while open mode is live. DISCOVER byte 64 gains bit 2, the holder is
+  on BLE.
+- The policy table and the registry copy follow firmware `fc34093`.
+  `RADIO.BLE_STATUS` (0x0D48), `RADIO.BT_AAC_STATUS` (0x0D58) and
+  `SYS.LED` (0x0125) GETs are *read*. The `SYS.LED` SET, a device-wide
+  setting, and the USB-only `RADIO.BT_AAC_CONFIG` (0x0D59) SET are *config*,
+  as are the SETs of the bench-only `DIAG.AAC_BENCH*` (0xF066 to 0xF068),
+  `DIAG.BT_AAC_PROBE` (0xF082) and `DIAG.BT_AAC_INJECT` (0xF083), whose GETs
+  are *read*. `RADIO.CTRL_CONFIG` gains the BLE enable bit 0x02, and its SET
+  stays USB only.
 
 ### 13.2 Changes from 1.1
 
