@@ -1556,7 +1556,7 @@ recommendation, not yet confirmed.
 
 ### 9.1.3 Bluetooth LE device link
 
-*Added in 1.3. Last updated: 2026-12-13 (firmware `a379cce`, `e88a93d` and `fc34093`: BLE control).*
+*Added in 1.3. Last updated: 2026-12-21 (firmware `7923963`: BLE control stops while a Wi-Fi audio stream plays). Previously 2026-12-13 (firmware `a379cce`, `e88a93d` and `fc34093`: BLE control).*
 
 A DSPi with a radio can also be controlled over Bluetooth Low Energy. A
 Console hub may reach such a device that way, as a fourth device link, and
@@ -1653,6 +1653,22 @@ exactly once while the link and the holder stay the same, though a client
 must still tolerate a repeated firmware `seq`. The 3 s HELLO keeps both
 control (10 s lapse) and the connection (30 s idle disconnect). A disconnect
 counts as no answer under section 9.1.2, "Liveness".
+
+**Stopped during a Wi-Fi audio stream.** Firmware built with AirPlay stops
+BLE control while an AirPlay or VBAN stream plays as the selected input, but
+only while Wi-Fi control is on. The device disconnects the central, does not
+advertise and refuses new connections. BLE control returns 5 s after the
+stream's last audio.
+
+- The hub sees an ordinary disconnect with reason 0x13, which has other
+  causes too. Control is freed, and a command in flight may or may not have
+  run, so the hub does not replay it.
+- The hub may move the device to Wi-Fi in place (section 9.1.4). If it
+  cannot, the device goes `offline` as for any lost link, and the hub adopts
+  it again, without the take flag, once it advertises.
+- `RADIO.BLE_STATUS` (0x0D48) byte 1 bit 64, read over any other link, says
+  that a stream is holding BLE control off.
+- With Wi-Fi control off, BLE control keeps running during a stream.
 
 **Security.** The link is never encrypted and the device does not pair. A
 hub must not pair or bond with it. In token mode the token crosses the air in
@@ -2070,6 +2086,8 @@ nothing.
   (0x0D22) loses its SET. The bulk blob stays at wire V38. The notifications
   `NOTIFY_EVT_BT_AAC` (0x15) and `NOTIFY_EVT_INPUT_SOURCES` (0x16) carry no
   source byte, so a hub relays them without an origin.
+- Firmware built with AirPlay stops BLE control while a Wi-Fi audio stream
+  plays and Wi-Fi control is on, from firmware `7923963` (section 9.1.3).
 
 ### 13.2 Changes from 1.1
 
