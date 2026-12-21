@@ -59,9 +59,11 @@ static void commands_that_shared_an_old_number_are_config(void)
         0x0410, /* OUTPUT.TYPE */
         0x0430, /* OUTPUT.ADAT_TX_ENABLE */
         0x0A18, /* CS.SAVE */
-        0x0A30, /* CS.IR_CMD */
         0x0A32, /* CS.IR_LEARN_ARM */
+        0x0A34, /* CS.IR_CMD */
+        0x0A54, /* CS.MACRO_STEP */
         0x0A70, /* CS.DISPLAY_CONFIG */
+        0x0A74, /* CS.DISPLAY_PAGE */
         0x0B10, /* XPORT.UART_CONFIG */
         0x0C10, /* CLOCK.I2S_BCK_PIN */
         0x0C12, /* CLOCK.I2S_CLOCK_MODE */

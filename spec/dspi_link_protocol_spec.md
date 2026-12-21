@@ -2,7 +2,7 @@
 
 *Version: 1.3 (draft)*
 *Status: draft. Version 1.3 tracks DSPi firmware 1.1.7, whose vendor commands are paged. dspi-link-js and the ESP32 bridge (`spec/esp32_bridge_spec.md`) implement 1.3; the DSPi Console `feature/dspi-link` branch implements 1.1*
-*Last updated: 2026-12-13 (the change history is in section 13)*
+*Last updated: 2026-12-21 (the change history is in section 13)*
 
 DSPi Link is the local-network protocol through which a **hub** (DSPi Console
 in gateway mode, or a standalone bridge such as an ESP32 wired to a DSPi over
@@ -1166,7 +1166,7 @@ none of which are visible to clients:
 
 ### 9.1.2 Wi-Fi device link
 
-*Added in 1.3. Last updated: 2026-12-13 (firmware `fc34093`: the same messages also travel over BLE (section 9.1.3) and share one holder, open mode is on by default, DISCOVER byte 7 bit 0 and byte 64 bit 2, telemetry over BLE; the choice between links moves to section 9.1.4). Previously 2026-12-10 (firmware `908d029`: only bootloader entry is wired-only, factory reset keeps radio settings). Previously 2026-12-09 (telemetry push datagram, the wired-only list as the firmware registry flags it, policy rows for the RADIO page). Previously 2026-12-06 (one network controller at a time, open mode, firmware DISCOVER reply of 97 bytes).*
+*Added in 1.3. Last updated: 2026-12-21 (firmware `871ca71`: the Wi-Fi country is read only, and `RADIO.WL_SOURCES` holds the wireless source settings). Previously 2026-12-13 (firmware `fc34093`: the same messages also travel over BLE (section 9.1.3) and share one holder, open mode is on by default, DISCOVER byte 7 bit 0 and byte 64 bit 2, telemetry over BLE; the choice between links moves to section 9.1.4). Previously 2026-12-10 (firmware `908d029`: only bootloader entry is wired-only, factory reset keeps radio settings). Previously 2026-12-09 (telemetry push datagram, the wired-only list as the firmware registry flags it, policy rows for the RADIO page). Previously 2026-12-06 (one network controller at a time, open mode, firmware DISCOVER reply of 97 bytes).*
 
 A DSPi built for a Pico W or Pico 2 W can be controlled over Wi-Fi through
 its UDP control service. A Console hub may reach such a device that way, as
@@ -1392,13 +1392,12 @@ BLE with `0x16 VC_ERR_BLOCKED`, and the hub forwards it. Since firmware `908d029
 the registry flags one SET `WIRED_ONLY`: bootloader entry
 (`SYS.ENTER_BOOTLOADER`, 0x0130). Factory reset, every pin assignment, the
 I2S clock pins and modes, MCK, control surface bindings and the Wi-Fi
-country and enable are allowed. Factory reset leaves the device's radio
+enable are allowed. Factory reset leaves the device's radio
 settings alone, so the link survives it. A `RADIO.WIFI_ENABLE` SET of 0
-takes the device off the network and a `RADIO.WIFI_COUNTRY` SET restarts
-its radio, so either may go unanswered. Every USB-only command is refused
+takes the device off the network, so it may go unanswered. Every USB-only command is refused
 too, which includes `MEAS.RTA_BANDS_ALL` (0x0926), the Wi-Fi network setup,
-the token, `RADIO.RESTART`, the `RADIO.CTRL_CONFIG`, `RADIO.BT_CONFIG`,
-`RADIO.BT_AAC_CONFIG` and `RADIO.AIRPLAY_CONFIG` SETs and the UART and I2C
+the token, `RADIO.RESTART`, the `RADIO.CTRL_CONFIG`, `RADIO.WL_SOURCES`,
+`RADIO.VBAN_NAME`, `RADIO.BT_AAC_CONFIG` and `RADIO.BT_APTX_CONFIG` SETs and the UART and I2C
 transport config SETs. So no wireless client can switch Wi-Fi or BLE control
 on or off. Clients behind a wireless link poll
 `MEAS.RTA_BANDS` (0x0923) per channel, as behind a bridge. The firmware's
@@ -1548,10 +1547,12 @@ recommendation, not yet confirmed.
    (section 7.4).
 10. Policy rows. The policy table now classes the RADIO page and the radio
     and Bluetooth bench DIAG commands, from firmware `de9684d`: every GET
-    *read*, every RADIO SET *config* but one, and the bench DIAG SETs
-    *config*. The exception is `RADIO.BT_REMOTE` (0x0D56), a play, pause or
+    *read*, every RADIO SET *config* but two, and the bench DIAG SETs
+    *config*. The exceptions are `RADIO.BT_REMOTE` (0x0D56), a play, pause or
     track press sent to the connected phone, which is *control* like
-    `ROUTE.USER_MUTE`. The alternative is *config* like the rest of the page.
+    `ROUTE.USER_MUTE`, and `RADIO.VBAN_STATUS` (0x0D4A), whose SET only
+    clears counters, which is *control* like `SYS.STATS_RESET`. The
+    alternative is *config* like the rest of the page.
 
 ### 9.1.3 Bluetooth LE device link
 
@@ -2046,10 +2047,29 @@ nothing.
   `RADIO.BLE_STATUS` (0x0D48), `RADIO.BT_AAC_STATUS` (0x0D58) and
   `SYS.LED` (0x0125) GETs are *read*. The `SYS.LED` SET, a device-wide
   setting, and the USB-only `RADIO.BT_AAC_CONFIG` (0x0D59) SET are *config*,
-  as are the SETs of the bench-only `DIAG.AAC_BENCH*` (0xF066 to 0xF068),
-  `DIAG.BT_AAC_PROBE` (0xF082) and `DIAG.BT_AAC_INJECT` (0xF083), whose GETs
+  as are the SETs of the bench-only `DIAG.AAC_BENCH*` (0xF066 to 0xF068)
+  and `DIAG.BT_AAC_INJECT` (0xF083), whose GETs
   are *read*. `RADIO.CTRL_CONFIG` gains the BLE enable bit 0x02, and its SET
   stays USB only.
+- The policy table and the registry copy follow firmware `871ca71`. Control
+  Surface records name their channels with a 16-bit mask, so target groups
+  and the command that wrote them are gone. Each record with a new layout
+  has a new number, so an older host is refused instead of misreading it:
+  `CS.BINDING` (0x0A23), `CS.IR_CMD` (0x0A34), `CS.MACRO` (0x0A53),
+  `CS.MACRO_STEP` (0x0A54) and `CS.DISPLAY_PAGE` (0x0A74, now 24 bytes with
+  a label). Their classes are unchanged. A hub with an older table treats
+  the new numbers as unlisted, so it refuses even their GETs to anyone but
+  an admin.
+- In the same update `RADIO.WL_SOURCES` (0x0D49) replaces the separate
+  Bluetooth and AirPlay config commands. Its SET is *config*, as are those
+  of `RADIO.VBAN_NAME` (0x0D4B), `RADIO.BT_APTX_CONFIG` (0x0D5A) and the
+  bench-only `DIAG` commands added at 0xF069 to 0xF08A. The
+  `RADIO.VBAN_STATUS` (0x0D4A) SET, which only clears counters, and the
+  `DYN.LOUDNESS_TREBLE` (0x0734) SET are *control*. `INPUT.SOURCES` (0x0313)
+  and `RADIO.BT_APTX_STATUS` (0x0D5B) are *read*, and `RADIO.WIFI_COUNTRY`
+  (0x0D22) loses its SET. The bulk blob stays at wire V38. The notifications
+  `NOTIFY_EVT_BT_AAC` (0x15) and `NOTIFY_EVT_INPUT_SOURCES` (0x16) carry no
+  source byte, so a hub relays them without an origin.
 
 ### 13.2 Changes from 1.1
 

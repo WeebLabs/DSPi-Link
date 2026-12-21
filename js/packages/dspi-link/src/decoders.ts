@@ -315,10 +315,12 @@ export enum NotifyEvent {
   INPUT_SOURCE_NAME = 0x0f,
   DEVICE_NAME = 0x10,
   PIN_MAP_CHANGED = 0x11,
-  /** Radio builds only, as are the two below. */
+  /** Radio builds only, as are the three below. */
   RADIO = 0x12,
   BT_STATE = 0x13,
   BT_NOW_PLAYING = 0x14,
+  BT_AAC = 0x15,
+  INPUT_SOURCES = 0x16,
 }
 
 /** ParamSource, spec section 3.7. Unknown values mean "someone else changed it". */

@@ -1,8 +1,9 @@
 # Firmware command registry
 
 Copies of two files from the DSPi firmware repository, taken at commit
-`fc34093` on `release/v1.1.7` (firmware 1.1.7 after beta 3, with BLE control,
-AAC Bluetooth audio and the status LED setting, 2026-12-13; not yet tagged):
+`871ca71` on `release/v1.1.7` (firmware 1.1.7 after beta 3, with Control
+Surface channel masks, the wireless source list, VBAN and aptX, 2026-12-21;
+not yet tagged):
 
 | File | Firmware path | What it is |
 |------|---------------|------------|
