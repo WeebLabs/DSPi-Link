@@ -12,7 +12,7 @@
 /* The fake answers this long after a request's last byte. */
 #define ANSWER_DELAY_MS 1
 
-static const uint8_t SERIAL[16] = "E46058388B1A2E2C";
+static const char SERIAL[] = "E46058388B1A2E2C";
 static const uint8_t PLATFORM[7] = {0x01, 0x01, 0x17, 0x08, 0x01, 0x07, 0x00};
 static const uint8_t IFACE_STATUS[8] = {0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00};
 /* enabled, tx 16, rx 17, notify on, 1000000 baud */
@@ -35,13 +35,13 @@ void fake_dspi_init(fake_dspi_t *fake, uint32_t baud)
     fake->paged = true;
     static const uint8_t no_name[32] = {0};
     fake_dspi_can(fake, PROTOCOL_INFO_ID, PROTOCOL_INFO, sizeof(PROTOCOL_INFO));
-    fake_dspi_can(fake, 0x0121, SERIAL, sizeof(SERIAL));             /* SYS.SERIAL */
-    fake_dspi_can(fake, 0x0120, PLATFORM, sizeof(PLATFORM));         /* SYS.PLATFORM */
-    fake_dspi_can(fake, 0x0B12, IFACE_STATUS, sizeof(IFACE_STATUS)); /* XPORT.STATUS */
-    fake_dspi_can(fake, 0x0B10, UART_CONFIG, sizeof(UART_CONFIG));   /* XPORT.UART_CONFIG */
-    fake_dspi_can(fake, 0x0124, no_name, sizeof(no_name));           /* SYS.DEVICE_NAME */
+    fake_dspi_can(fake, 0x0121, (const uint8_t *)SERIAL, strlen(SERIAL)); /* SYS.SERIAL */
+    fake_dspi_can(fake, 0x0120, PLATFORM, sizeof(PLATFORM));              /* SYS.PLATFORM */
+    fake_dspi_can(fake, 0x0B12, IFACE_STATUS, sizeof(IFACE_STATUS));      /* XPORT.STATUS */
+    fake_dspi_can(fake, 0x0B10, UART_CONFIG, sizeof(UART_CONFIG));        /* XPORT.UART_CONFIG */
+    fake_dspi_can(fake, 0x0124, no_name, sizeof(no_name));                /* SYS.DEVICE_NAME */
     /* The same answers to firmware 1.1.6's opcodes, for its legacy mode. */
-    fake_dspi_can(fake, 0x7E, SERIAL, sizeof(SERIAL));
+    fake_dspi_can(fake, 0x7E, (const uint8_t *)SERIAL, strlen(SERIAL));
     fake_dspi_can(fake, 0x7F, PLATFORM, sizeof(PLATFORM));
 }
 
