@@ -358,8 +358,8 @@ static void a_refused_heartbeat_means_another_device(void)
 static void the_heartbeat_spots_a_swapped_device(void)
 {
     start(BAUD, BAUD);
-    const uint8_t other[16] = "F00D58388B1A2E2C";
-    fake_dspi_can(&fake, 0x0121, other, sizeof(other));
+    const char other[] = "F00D58388B1A2E2C";
+    fake_dspi_can(&fake, 0x0121, (const uint8_t *)other, strlen(other));
     CHECK(dspi_link_heartbeat(&link, SERIAL) == DSPI_HEARTBEAT_OTHER_DEVICE);
 
     /* A shorter serial that matches the start of the old one differs too. */
