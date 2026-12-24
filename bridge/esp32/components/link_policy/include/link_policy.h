@@ -14,6 +14,7 @@
 #define LINK_POLICY_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* A command's class. CONFIG is zero so that a row missing from the
@@ -36,6 +37,12 @@ typedef enum {
  * component). Never call it with a bRequest alone: different pages reuse
  * the same command numbers. */
 link_class_t link_policy_class(uint16_t id, bool is_get);
+
+/* The class of one whole request: the table's, except that a bulk SET whose
+ * device flag is on is config, because it can rewire the board (Link spec
+ * 6.3). `value` is wValue; `payload` holds `length` bytes, or is NULL. */
+link_class_t link_policy_request_class(uint16_t id, bool is_get, uint16_t value,
+                                       const uint8_t *payload, size_t length);
 
 /* The command ID a request names: the page from the high byte of wIndex and
  * the command number from bRequest (Link spec 8.2). */

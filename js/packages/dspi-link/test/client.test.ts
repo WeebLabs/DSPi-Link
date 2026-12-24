@@ -24,9 +24,9 @@ const DEVICE: DeviceInfo = {
   fw: "1.1.7",
   fw_beta: 1,
   protocol: { major: 1, minor: 0 },
-  outputs: 9,
+  outputs: 8,
   inputs: 8,
-  wire_version: 32,
+  wire_version: 42,
   state: "online",
   link: "usb",
   locked_by: null,
@@ -157,11 +157,11 @@ describe("commands", () => {
       type: "cmd_response",
       tag: pending[0].tag,
       status: LinkStatus.OK,
-      payload: new Uint8Array([1, 1, 0x17, 9, 1, 7]),
+      payload: new Uint8Array([1, 1, 0x17, 8, 1, 7]),
     });
 
     const [platform, volume] = await Promise.all([first, second]);
-    expect([...platform.payload]).toEqual([1, 1, 0x17, 9, 1, 7]);
+    expect([...platform.payload]).toEqual([1, 1, 0x17, 8, 1, 7]);
     expect([...volume.payload]).toEqual([0x00, 0x00, 0xc8, 0xc1]);
     client.disconnect();
   });
@@ -228,7 +228,7 @@ describe("commands", () => {
     await expect(client.get(1, Command.SYS_PLATFORM, 7)).rejects.toThrow(/older than 1\.1\.7/);
     await expect(client.set(1, Command.MEAS_RTA_STOP)).rejects.toThrow(/older than 1\.1\.7/);
     await expect(client.get(2, Command.SYS_PLATFORM, 7)).rejects.toThrow(/protocol 2/);
-    const meters = { slot: 0, req: 0x10, val: 0, idx: 0x0902, len: 41, hz: 10 };
+    const meters = { slot: 0, req: 0x10, val: 0, idx: 0x0902, len: 39, hz: 10 };
     await expect(client.subscribePolls(1, [meters])).rejects.toThrow(/older than 1\.1\.7/);
     expect(hub.receivedFrames.some((f) => f.type === "cmd_request")).toBe(false);
     expect(hub.received.some((m) => m.t === "poll.subscribe")).toBe(false);
@@ -240,7 +240,7 @@ describe("commands", () => {
     const hub = new FakeHub({ auth: "none", devices: [DEVICE] });
     const client = newClient(hub);
     await client.connect("ws://hub/dspi/v1", { clientName: "Test" });
-    const meters = { slot: 0, req: 0x10, val: 0, idx: 0x0902, len: 41, hz: 10 };
+    const meters = { slot: 0, req: 0x10, val: 0, idx: 0x0902, len: 39, hz: 10 };
     await client.subscribePolls(0, [meters]);
     const errors: Error[] = [];
     client.on("error", (error) => errors.push(error));
@@ -356,13 +356,13 @@ describe("events and inventory", () => {
 
 describe("snapshot and polls", () => {
   it("decodes the base64 blobs a snapshot carries", async () => {
-    const bulk = fixtureBytes("device", "bulk_v32.bin");
-    const status = fixtureBytes("device", "status_wvalue9.bin");
+    const bulk = fixtureBytes("device", "bulk_v42.bin");
+    const status = fixtureBytes("device", "levels.bin");
     const hub = new FakeHub({
       auth: "none",
       devices: [DEVICE],
       snapshot: {
-        wire_version: 32,
+        wire_version: 42,
         age_ms: 120,
         bulk_b64: bytesToBase64(bulk),
         status_b64: bytesToBase64(status),
@@ -372,7 +372,7 @@ describe("snapshot and polls", () => {
     await client.connect("ws://hub/dspi/v1", { clientName: "Test" });
 
     const snap = await client.snapshot(0);
-    expect(snap.wire_version).toBe(32);
+    expect(snap.wire_version).toBe(42);
     expect(snap.age_ms).toBe(120);
     expect(snap.bulk?.length).toBe(bulk.length);
     expect(snap.status?.length).toBe(status.length);
@@ -621,7 +621,7 @@ describe("close handling", () => {
 });
 
 describe("sessions that go wrong", () => {
-  const POLL = { slot: 0, req: 0x10, val: 0, idx: 0x0902, len: 41, hz: 10 }; // MEAS.LEVELS
+  const POLL = { slot: 0, req: 0x10, val: 0, idx: 0x0902, len: 39, hz: 10 }; // MEAS.LEVELS
 
   /** The listeners of `event` registered on a client, read for leak checks. */
   function listenerCount(client: LinkClient, event: string): number {
@@ -868,7 +868,7 @@ describe("missed notifications (spec 8.3)", () => {
 });
 
 describe("restoring polls on a new session", () => {
-  const POLL = { slot: 0, req: 0x10, val: 0, idx: 0x0902, len: 41, hz: 10 }; // MEAS.LEVELS
+  const POLL = { slot: 0, req: 0x10, val: 0, idx: 0x0902, len: 39, hz: 10 }; // MEAS.LEVELS
 
   /** Drops the socket and returns the poll.subscribe messages of the new session. */
   async function reconnect(

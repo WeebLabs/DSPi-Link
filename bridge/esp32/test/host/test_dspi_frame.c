@@ -111,7 +111,7 @@ static dspi_parse_result_t feed_all(dspi_parser_t *parser, const uint8_t *bytes,
 
 static void parses_a_get_response(void)
 {
-    const uint8_t platform[] = {0x01, 0x01, 0x17, 0x09, 0x01, 0x07, 0x00};
+    const uint8_t platform[] = {0x01, 0x01, 0x17, 0x08, 0x01, 0x07, 0x00};
     uint8_t wire[64];
     const size_t length = test_build_device_frame(DSPI_FRAME_TYPE_GET_RESPONSE, DSPI_STATUS_OK,
                                                   platform, sizeof(platform), wire);

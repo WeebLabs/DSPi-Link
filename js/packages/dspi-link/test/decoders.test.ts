@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  BULK_GLOBAL_OFFSET,
+  BULK_FLAG_DEVICE,
   BULK_MASTER_VOLUME_OFFSET,
   BULK_MASTER_VOLUME_OFFSET_V38,
   BULK_MIN_WIRE_VERSION,
@@ -16,7 +16,6 @@ import {
   decodePlatform,
   decodeStatusFrame,
   isSupportedBulkVersion,
-  readGlobalPreampDb,
   readMasterVolumeDb,
   statusFrameLength,
 } from "../src/decoders.js";
@@ -27,7 +26,7 @@ import { fixtureBytes, fixtureJson, toHex } from "./fixtures.js";
 interface Capture {
   bulk: {
     file: string;
-    global_preamp_db: number;
+    flags: number;
     master_volume_db: number;
     num_channels: number;
     num_input_channels: number;
@@ -35,7 +34,7 @@ interface Capture {
     size: number;
     wire_version: number;
   };
-  platform: { fw: string; fw_beta: number; outputs: number; platform: number; raw_hex: string };
+  platform: { file: string; fw: string; fw_beta: number; outputs: number; platform: number; raw_hex: string };
   status: {
     file: string;
     layout: string;
@@ -51,7 +50,7 @@ interface Capture {
 const capture = fixtureJson<Capture>("device", "capture.json");
 const bulk = fixtureBytes("device", capture.bulk.file);
 const status = fixtureBytes("device", capture.status.file);
-const platform = fixtureBytes("device", "platform.bin");
+const platform = fixtureBytes("device", capture.platform.file);
 
 describe("bulk blob from a real board", () => {
   it("is the size the capture recorded", () => {
@@ -69,36 +68,38 @@ describe("bulk blob from a real board", () => {
     expect(header.numChannels).toBe(header.numInputChannels + header.numOutputChannels);
     expect(header.payloadLength).toBe(bulk.length);
     expect(header.maxBands).toBe(12);
+    expect(header.flags).toBe(capture.bulk.flags);
     expect(`${header.fwVersionMajor}.${header.fwVersionMinor}`).toBe("1.1");
   });
 
-  it("reads the master volume at offset 4700", () => {
-    expect(BULK_MASTER_VOLUME_OFFSET).toBe(4700);
+  it("reads the master volume at offset 5524", () => {
+    expect(BULK_MASTER_VOLUME_OFFSET).toBe(5524);
+    expect(bulkMasterVolumeOffset(capture.bulk.wire_version)).toBe(BULK_MASTER_VOLUME_OFFSET);
     expect(readMasterVolumeDb(bulk)).toBe(capture.bulk.master_volume_db);
   });
 
-  it("reads the master volume at offset 4404 from wire V38", () => {
-    // No V38 capture yet: a blank 5920-byte blob with only the version and the volume set.
+  it("reads the master volume at offset 4404 from wire V38 to V40", () => {
+    // No V38 capture: a blank 5920-byte blob with only the version and the volume set.
     const v38 = new Uint8Array(5920);
     v38[0] = 38;
     new DataView(v38.buffer).setFloat32(BULK_MASTER_VOLUME_OFFSET_V38, -20.5, true);
-    expect(BULK_WIRE_VERSION).toBe(38);
-    expect(bulkMasterVolumeOffset(37)).toBe(BULK_MASTER_VOLUME_OFFSET);
     expect(bulkMasterVolumeOffset(38)).toBe(4404);
+    expect(bulkMasterVolumeOffset(40)).toBe(4404);
+    expect(bulkMasterVolumeOffset(41)).toBe(BULK_MASTER_VOLUME_OFFSET);
     expect(readMasterVolumeDb(v38)).toBe(-20.5);
-    expect(readGlobalPreampDb(v38)).toBe(0);
   });
 
-  it("reads the global preamp at offset 16", () => {
-    expect(BULK_GLOBAL_OFFSET).toBe(16);
-    expect(readGlobalPreampDb(bulk)).toBe(capture.bulk.global_preamp_db);
+  it("reads the device flag from the header", () => {
+    const flagged = bulk.slice();
+    flagged[12] = 0x01;
+    expect(decodeBulkHeader(flagged).flags & BULK_FLAG_DEVICE).toBe(BULK_FLAG_DEVICE);
   });
 
   it("accepts the checked wire range and refuses versions outside it", () => {
     const header = decodeBulkHeader(bulk);
     expect(isSupportedBulkVersion({ ...header, wireVersion: BULK_MIN_WIRE_VERSION })).toBe(true);
     expect(isSupportedBulkVersion({ ...header, wireVersion: BULK_MIN_WIRE_VERSION - 1 })).toBe(false);
-    expect(isSupportedBulkVersion({ ...header, wireVersion: 34 })).toBe(true);
+    expect(isSupportedBulkVersion({ ...header, wireVersion: 40 })).toBe(true);
     expect(isSupportedBulkVersion({ ...header, wireVersion: BULK_WIRE_VERSION + 1 })).toBe(false);
   });
 
@@ -146,7 +147,7 @@ describe("combined status frame", () => {
   });
 
   it("rejects a frame too short for the channel count", () => {
-    expect(() => decodeStatusFrame(new Uint8Array(4), 17)).toThrow();
+    expect(() => decodeStatusFrame(new Uint8Array(4), 16)).toThrow();
   });
 });
 
@@ -167,7 +168,7 @@ describe("platform reply", () => {
     expect(info.fw).toBe("1.1.7");
     expect(info.fwBeta).toBe(0);
     expect(info.platform).toBe(1);
-    expect(info.outputs).toBe(9);
+    expect(info.outputs).toBe(8);
   });
 
   it("leaves the beta unknown on a 6-byte reply rather than calling it final", () => {
@@ -201,7 +202,7 @@ describe("notification packets", () => {
     expect(packet!.version).toBe(2);
     expect(packet!.event).toBe(NotifyEvent.PARAM_CHANGED);
     expect(packet!.seq).toBe(41);
-    expect(packet!.wireOffset).toBe(16);
+    expect(packet!.wireOffset).toBe(BULK_MASTER_VOLUME_OFFSET);
     expect(packet!.wireSize).toBe(4);
     expect(packet!.source).toBe(ParamSource.HOST_SET);
     expect(packet!.value.length).toBe(4);

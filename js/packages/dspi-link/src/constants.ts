@@ -26,4 +26,4 @@ export const LINK_PROTO_VERSION = { major: 1, minor: 3 } as const;
  * This library's own version, sent as the client's `version` in hello when
  * the application gives none. Kept equal to package.json by a test.
  */
-export const LINK_LIBRARY_VERSION = "1.3.0";
+export const LINK_LIBRARY_VERSION = "1.4.0";

@@ -151,7 +151,7 @@ async function commands(client) {
   const replies = await Promise.all(
     Array.from({ length: count }, (_, i) =>
       client
-        .command({ handle: 0, direction: "get", ...BULK_READ, wValue: 0, wLength: 6136 })
+        .command({ handle: 0, direction: "get", ...BULK_READ, wValue: 0, wLength: 5692 })
         .then((reply) => {
           arrivals.push(i);
           return reply.status;

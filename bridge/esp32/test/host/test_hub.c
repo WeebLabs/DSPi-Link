@@ -22,7 +22,7 @@ static hub_t hub;
 #define SYS_DEVICE_NAME 0x0124
 #define SYS_ENTER_BOOTLOADER 0x0130
 #define STORE_PRESET_LOAD 0x0211
-#define STORE_FACTORY_RESET 0x0230
+#define STORE_SAVE_HOLD 0x0223
 #define STORE_ALL_PARAMS 0x0240
 #define STORE_ALL_PARAMS_CHUNK 0x0241
 #define ROUTE_PREAMP 0x0540
@@ -39,7 +39,7 @@ static hub_t hub;
 
 static const dspi_identity_t IDENTITY = {
     .serial = "E46058388B1A2E2C",
-    .platform = {0x01, 0x01, 0x17, 0x09, 0x01, 0x07, 0x02},
+    .platform = {0x01, 0x01, 0x17, 0x08, 0x01, 0x07, 0x02},
     .platform_length = 7,
     .uart_live = true,
     .notify_enabled = true,
@@ -191,14 +191,14 @@ static void attach_device(void)
 {
     hub_device_found(&hub, &IDENTITY, 1000000);
     /* bulk read, then status read */
-    static uint8_t bulk[6136];
-    bulk[0] = 32; /* wire version */
-    bulk[2] = 17; /* channels */
+    static uint8_t bulk[5692];
+    bulk[0] = 42; /* wire version */
+    bulk[2] = 16; /* channels */
     bulk[4] = 8;  /* inputs */
     const dspi_reply_t bulk_reply = {
         .kind = DSPI_REPLY_ANSWERED, .payload = bulk, .length = sizeof(bulk)};
     hub_reply(&hub, io_record.submissions[io_record.submission_count - 1].tag, &bulk_reply);
-    static const uint8_t status[41] = {1, 2, 3};
+    static const uint8_t status[39] = {1, 2, 3};
     const dspi_reply_t status_reply = {
         .kind = DSPI_REPLY_ANSWERED, .payload = status, .length = sizeof(status)};
     hub_reply(&hub, io_record.submissions[io_record.submission_count - 1].tag, &status_reply);
@@ -398,7 +398,7 @@ static void a_found_device_is_announced_and_listed(void)
     CHECK(strcmp(json_string(device, "name"), "DSPi 2E2C") == 0);
     CHECK(strcmp(json_string(device, "fw"), "1.1.7") == 0);
     CHECK(json_number(device, "fw_beta") == 2);
-    CHECK(json_number(device, "outputs") == 9);
+    CHECK(json_number(device, "outputs") == 8);
     CHECK(strcmp(json_string(device, "link"), "uart") == 0);
     CHECK(strcmp(json_string(device, "state"), "online") == 0);
     const cJSON *protocol = cJSON_GetObjectItemCaseSensitive(device, "protocol");
@@ -408,11 +408,11 @@ static void a_found_device_is_announced_and_listed(void)
     /* The background read gives the device object its wire version. */
     CHECK(io_record.submission_count == 1);
     CHECK(submitted_id(&io_record.submissions[0]) == STORE_ALL_PARAMS);
-    static uint8_t bulk[6136] = {32, 1, 17, 9, 8};
+    static uint8_t bulk[5692] = {42, 1, 16, 8, 8};
     answer_last(0, bulk, sizeof(bulk));
     cJSON *changed = last_json(0, "device.changed");
     device = cJSON_GetObjectItemCaseSensitive(changed, "device");
-    CHECK(json_number(device, "wire_version") == 32);
+    CHECK(json_number(device, "wire_version") == 42);
     CHECK(json_number(device, "inputs") == 8);
     cJSON_Delete(changed);
 }
@@ -493,13 +493,13 @@ static void answer_tag(uint32_t tag, uint8_t status, const uint8_t *payload, uin
 static void attach_identity(const dspi_identity_t *identity, uint8_t adoption_status)
 {
     hub_device_found(&hub, identity, 1000000);
-    static uint8_t bulk[6136] = {32, 0, 17, 0, 8};
+    static uint8_t bulk[5692] = {42, 1, 16, 8, 8};
     answer_tag(submission_of(STORE_ALL_PARAMS)->tag, 0, bulk, sizeof(bulk));
     const fake_submission_t *adoption = submission_of(SYS_DEVICE_NAME);
     if (adoption != NULL) {
         answer_tag(adoption->tag, adoption_status, NULL, 0);
     }
-    static const uint8_t status[41] = {1, 2, 3};
+    static const uint8_t status[39] = {1, 2, 3};
     answer_tag(submission_of(MEAS_LEVELS)->tag, 0, status, sizeof(status));
 }
 
@@ -564,11 +564,11 @@ static void a_stored_name_is_adopted_by_an_unnamed_board_once(void)
     CHECK(memcmp(write->payload, expected, sizeof(expected)) == 0);
 
     /* Refused: the stored name stays, for the next attach. */
-    static uint8_t bulk[6136] = {32, 0, 17, 0, 8};
+    static uint8_t bulk[5692] = {42, 1, 16, 8, 8};
     answer_tag(submission_of(STORE_ALL_PARAMS)->tag, 0, bulk, sizeof(bulk));
     answer_tag(write->tag, DSPI_STATUS_ERROR, NULL, 0);
     CHECK(io_record.forget_count == 0 && io_record.saved_device_name[0] != '\0');
-    answer_tag(submission_of(MEAS_LEVELS)->tag, 0, (const uint8_t[41]){0}, 41);
+    answer_tag(submission_of(MEAS_LEVELS)->tag, 0, (const uint8_t[39]){0}, 39);
 
     /* Accepted: forgotten at once, even with no 0x10 to follow. */
     hub_device_lost(&hub);
@@ -847,7 +847,7 @@ static void a_get_goes_to_the_dspi_and_back(void)
     CHECK(io_record.submissions[0].request.index == 0x0102); /* Page 1, interface 2 */
     CHECK(io_record.submissions[0].may_retry);               /* A read */
 
-    const uint8_t platform[7] = {1, 1, 0x17, 9, 1, 7, 2};
+    const uint8_t platform[7] = {1, 1, 0x17, 8, 1, 7, 2};
     answer_last(0, platform, 7);
     const fake_message_t *response = last_frame(0, LINK_FRAME_CMD_RESPONSE);
     CHECK(response != NULL);
@@ -896,7 +896,7 @@ static void long_sets_are_oversize_but_bulk_sets_go_through(void)
     start();
     open_session(0);
     attach_device();
-    static uint8_t payload[6136];
+    static uint8_t payload[5692];
     send_cmd(0, 5, false, ROUTE_MASTER_VOLUME, 65, payload); /* Not bulk, over 64 bytes */
     CHECK(last_status(0) == DSPI_STATUS_OVERSIZE);
     CHECK(io_record.submission_count == 0);
@@ -1044,7 +1044,7 @@ static void a_full_queue_owes_a_resync(void)
 
 /* MEAS.LEVELS (0x0910): command 16, wIndex 0x0902. */
 static const char *METER_POLL = "{\"t\":\"poll.subscribe\",\"id\":8,\"handle\":0,\"polls\":"
-                                "[{\"slot\":%d,\"req\":16,\"val\":0,\"idx\":2306,\"len\":41,"
+                                "[{\"slot\":%d,\"req\":16,\"val\":0,\"idx\":2306,\"len\":39,"
                                 "\"hz\":10}]}";
 
 static void identical_polls_run_once_and_fan_out(void)
@@ -1066,7 +1066,7 @@ static void identical_polls_run_once_and_fan_out(void)
     hub_tick(&hub); /* One poll at a time */
     CHECK(io_record.submission_count == 1);
 
-    static const uint8_t meters[41] = {7};
+    static const uint8_t meters[39] = {7};
     answer_last(0, meters, sizeof(meters));
     const fake_message_t *poll0 = last_frame(0, LINK_FRAME_POLL);
     const fake_message_t *poll1 = last_frame(1, LINK_FRAME_POLL);
@@ -1081,10 +1081,10 @@ static void a_slower_subscriber_gets_only_its_own_rate(void)
     open_session(1);
     attach_device();
     send_json(0, "{\"t\":\"poll.subscribe\",\"id\":8,\"handle\":0,\"polls\":"
-                 "[{\"slot\":0,\"req\":16,\"val\":0,\"idx\":2306,\"len\":41,\"hz\":20}]}");
+                 "[{\"slot\":0,\"req\":16,\"val\":0,\"idx\":2306,\"len\":39,\"hz\":20}]}");
     send_json(1, METER_POLL, 0); /* The same poll at 10 Hz */
 
-    static const uint8_t meters[41] = {7};
+    static const uint8_t meters[39] = {7};
     unsigned fast = 0;
     unsigned slow = 0;
     for (int tick = 0; tick < 20; tick++) { /* One second at 20 Hz */
@@ -1171,12 +1171,12 @@ static void snapshots_read_the_status_fresh_and_the_blob_when_it_changed(void)
     send_json(0, "{\"t\":\"device.snapshot\",\"id\":6,\"handle\":0}");
     CHECK(io_record.submission_count == 1 && last_request() == MEAS_LEVELS);
     CHECK(last_json(0, "ok") == NULL);
-    static const uint8_t status[41] = {7, 7, 7};
+    static const uint8_t status[39] = {7, 7, 7};
     answer_last(0, status, sizeof(status));
     cJSON *ok = last_json(0, "ok");
-    CHECK(strlen(json_string(ok, "bulk_b64")) == 8184);            /* 6136 bytes as base64 */
+    CHECK(strlen(json_string(ok, "bulk_b64")) == 7592);            /* 5692 bytes as base64 */
     CHECK(strncmp(json_string(ok, "status_b64"), "BwcH", 4) == 0); /* The new frame */
-    CHECK(json_number(ok, "wire_version") == 32);
+    CHECK(json_number(ok, "wire_version") == 42);
     cJSON_Delete(ok);
 
     notify(1, 1);
@@ -1198,7 +1198,7 @@ static void a_snapshot_asked_during_a_status_read_waits_for_the_next(void)
     send_json(0, "{\"t\":\"device.snapshot\",\"id\":6,\"handle\":0}");
     send_json(1, "{\"t\":\"device.snapshot\",\"id\":7,\"handle\":0}");
     CHECK(io_record.submission_count == 1); /* One read at a time */
-    static const uint8_t status[41] = {1};
+    static const uint8_t status[39] = {1};
     answer_last(0, status, sizeof(status));
     cJSON *ok = last_json(0, "ok");
     CHECK(ok != NULL);
@@ -1218,9 +1218,9 @@ static void without_notifications_every_snapshot_reads_the_blob(void)
     dspi_identity_t quiet = IDENTITY;
     quiet.notify_enabled = false;
     hub_device_found(&hub, &quiet, 1000000);
-    static uint8_t bulk[6136] = {32, 0, 17};
+    static uint8_t bulk[5692] = {42, 1, 16, 8, 8};
     answer_last(0, bulk, sizeof(bulk));
-    static const uint8_t status[41] = {1};
+    static const uint8_t status[39] = {1};
     answer_last(0, status, sizeof(status));
     forget_submissions();
 
@@ -1239,7 +1239,7 @@ static void a_set_marks_the_cache_stale_and_a_get_does_not(void)
     forget_submissions();
     send_json(0, "{\"t\":\"device.snapshot\",\"id\":6,\"handle\":0}");
     CHECK(io_record.submission_count == 1 && last_request() == MEAS_LEVELS); /* Status only */
-    answer_last(0, (const uint8_t[41]){0}, 41);
+    answer_last(0, (const uint8_t[39]){0}, 39);
 
     send_cmd(0, 2, false, STORE_PRESET_LOAD, 0, NULL);
     answer_last(0, NULL, 0);
@@ -1266,9 +1266,9 @@ static void an_answer_for_an_abandoned_snapshot_read_is_ignored(void)
      * new read. */
     answer_tag(old_read, 2, NULL, 0);
     CHECK(last_json(0, "err") == NULL);
-    static uint8_t bulk[6136] = {32, 0, 17};
+    static uint8_t bulk[5692] = {42, 1, 16, 8, 8};
     answer_tag(new_read, 0, bulk, sizeof(bulk));
-    static const uint8_t status[41] = {1};
+    static const uint8_t status[39] = {1};
     answer_last(0, status, sizeof(status));
     cJSON *ok = last_json(0, "ok");
     CHECK(ok != NULL && json_number(ok, "id") == 7);
@@ -1788,7 +1788,7 @@ static void subscribe_polls(int slot, int first_slot, int count, int first_value
                                    "{\"t\":\"poll.subscribe\",\"id\":8,\"handle\":0,\"polls\":[");
     for (int i = 0; i < count; i++) {
         used += (size_t)snprintf(text + used, sizeof(text) - used,
-                                 "%s{\"slot\":%d,\"req\":16,\"val\":%d,\"idx\":2306,\"len\":41,"
+                                 "%s{\"slot\":%d,\"req\":16,\"val\":%d,\"idx\":2306,\"len\":39,"
                                  "\"hz\":1}",
                                  i > 0 ? "," : "", first_slot + i, first_value + (same ? 0 : i));
     }
@@ -1826,7 +1826,7 @@ static void an_update_holds_back_large_answers_until_it_ends(void)
     subscribe_polls(1, 0, 1, 0, false);
     hub_tick(&hub);
     CHECK(io_record.submission_count == 1); /* The poll runs... */
-    static const uint8_t status[41] = {1};
+    static const uint8_t status[39] = {1};
     answer_last(0, status, sizeof(status));
     const uint16_t transfer = begin_update(0);
     forget_messages();
@@ -1838,7 +1838,7 @@ static void an_update_holds_back_large_answers_until_it_ends(void)
     send_json(1, "{\"t\":\"device.snapshot\",\"id\":6,\"handle\":0}");
     CHECK(io_record.submission_count == 0);                           /* So does the snapshot... */
     CHECK(last_json(1, "ok") == NULL && last_json(1, "err") == NULL); /* ...unanswered */
-    send_cmd(1, 5, true, STORE_ALL_PARAMS, 6136, NULL);
+    send_cmd(1, 5, true, STORE_ALL_PARAMS, 5692, NULL);
     CHECK(last_status(1) == DSPI_STATUS_BUSY); /* A large GET is not run */
     CHECK(io_record.submission_count == 0);
     send_cmd(1, 7, true, STORE_ALL_PARAMS, 0, NULL); /* 0: the whole reply */
@@ -1936,9 +1936,9 @@ static void one_session_cannot_fill_the_snapshot_queue(void)
     CHECK(last_json(1, "err") == NULL);
     CHECK(hub.snapshot.waiter_count == 2);
 
-    static uint8_t bulk[6136] = {32, 1, 17, 9, 8};
+    static uint8_t bulk[5692] = {42, 1, 16, 8, 8};
     answer_last(0, bulk, sizeof(bulk));
-    static const uint8_t status[41] = {1};
+    static const uint8_t status[39] = {1};
     answer_last(0, status, sizeof(status));
     CHECK(count_ok(0, 1) == 1);
     CHECK(count_ok(0, 2) == 0);
@@ -2324,9 +2324,8 @@ static void a_malformed_stop_is_never_swallowed(void)
     CHECK(io_record.submission_count == 3);
 }
 
-/* A control session must never reach the commands whose numbers belonged
- * to a control-class opcode in firmware 1.1.6. */
-static void control_sessions_cannot_reset_or_reboot_the_dspi(void)
+/* What reboots the DSPi or undoes other people's settings is for admins. */
+static void control_sessions_cannot_reboot_the_dspi_or_discard_settings(void)
 {
     start();
     open_session(0);
@@ -2334,13 +2333,45 @@ static void control_sessions_cannot_reset_or_reboot_the_dspi(void)
     hub.sessions[0].role = LINK_ROLE_CONTROL;
     send_cmd(0, 1, false, SYS_ENTER_BOOTLOADER, 0, NULL);
     CHECK(last_status(0) == LINK_STATUS_DENIED);
-    send_cmd(0, 2, false, STORE_FACTORY_RESET, 0, NULL);
+    send_cmd(0, 2, false, STORE_SAVE_HOLD, 1, (const uint8_t[]){2}); /* Discard */
     CHECK(last_status(0) == LINK_STATUS_DENIED);
     CHECK(io_record.submission_count == 0);
 
     /* What a control user does need still goes through. */
     send_cmd(0, 3, false, ROUTE_MASTER_VOLUME, 4, (const uint8_t[]){0, 0, 0xA0, 0xC1});
     CHECK(io_record.submission_count == 1);
+}
+
+/* A bulk SET with the device flag can rewire the board, so it needs an admin
+ * (Link spec 6.3). The same block without the flag is an ordinary change. */
+static void only_an_admin_may_set_the_device_part_of_the_bulk_block(void)
+{
+    start();
+    open_session(0);
+    attach_device();
+    static uint8_t block[5692] = {42, 1, 16, 8, 8};
+    block[12] = 0x01;
+    hub.sessions[0].role = LINK_ROLE_CONTROL;
+    send_cmd(0, 1, false, STORE_ALL_PARAMS, sizeof(block), block);
+    CHECK(last_status(0) == LINK_STATUS_DENIED);
+    send_cmd_value(0, 2, false, STORE_ALL_PARAMS_CHUNK, 12, 1, &block[12]);
+    CHECK(last_status(0) == LINK_STATUS_DENIED);
+    CHECK(io_record.submission_count == 0);
+
+    /* Past the header the same byte is sound data, and the DSPi decides. */
+    send_cmd_value(0, 3, false, STORE_ALL_PARAMS_CHUNK, 64, 1, &block[12]);
+    CHECK(io_record.submission_count == 1);
+    answer_last(0, NULL, 0);
+
+    block[12] = 0;
+    send_cmd(0, 4, false, STORE_ALL_PARAMS, sizeof(block), block);
+    CHECK(io_record.submission_count == 2);
+    answer_last(0, NULL, 0);
+
+    block[12] = 0x01;
+    hub.sessions[0].role = LINK_ROLE_ADMIN;
+    send_cmd(0, 5, false, STORE_ALL_PARAMS, sizeof(block), block);
+    CHECK(io_record.submission_count == 3);
 }
 
 static void analyser_and_aux_events_are_attributed(void)
@@ -2708,7 +2739,8 @@ void test_hub(void)
     RUN(a_pending_rename_does_not_hold_a_stop);
     RUN(an_analyser_command_number_on_another_page_is_not_watching);
     RUN(a_malformed_stop_is_never_swallowed);
-    RUN(control_sessions_cannot_reset_or_reboot_the_dspi);
+    RUN(control_sessions_cannot_reboot_the_dspi_or_discard_settings);
+    RUN(only_an_admin_may_set_the_device_part_of_the_bulk_block);
     RUN(analyser_and_aux_events_are_attributed);
     RUN(the_poll_budget_is_shared_by_every_session);
     RUN(client_names_are_kept_valid_utf8);

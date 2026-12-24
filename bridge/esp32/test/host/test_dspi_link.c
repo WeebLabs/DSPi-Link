@@ -62,7 +62,7 @@ static void a_get_returns_its_payload(void)
 static void a_bulk_set_arrives_intact(void)
 {
     start(BAUD, BAUD);
-    static uint8_t blob[6136];
+    static uint8_t blob[5692];
     for (size_t i = 0; i < sizeof(blob); i++) {
         blob[i] = (uint8_t)(i * 7);
     }

@@ -3,8 +3,8 @@
  *
  * Link itself never interprets these bytes (Link spec 1): a client decodes
  * them with the same code it would use over USB. This module covers only what
- * a simple client needs, deliberately small: the bulk header, two bulk
- * accessors, the combined status frame, the platform reply and the v2
+ * a simple client needs, deliberately small: the bulk header, the master
+ * volume, the combined status frame, the platform reply and the v2
  * notification packet. The whole WireBulkParams struct is out of scope.
  *
  * Every offset below is checked against a range of wire-format versions and
@@ -12,14 +12,14 @@
  * with isSupportedBulkVersion before reading.
  */
 
-/** Oldest wire format the bulk offsets below were checked against. */
-export const BULK_MIN_WIRE_VERSION = 30;
+/** Oldest wire format the bulk offsets below were checked against (firmware 1.1.7 beta 3). */
+export const BULK_MIN_WIRE_VERSION = 38;
 
 /** Newest wire format checked (firmware bulk_params.h). Raise only after re-checking every offset. */
-export const BULK_WIRE_VERSION = 38;
+export const BULK_WIRE_VERSION = 42;
 
-/** Byte length of WireBulkParams at wire V32 and V34 (the fixture capture); V35 is 6252, V36 6284, V37 6292, V38 5920. Use the header's payloadLength. */
-export const BULK_PARAMS_BYTES = 6136;
+/** Byte length of WireBulkParams at wire V41 and V42; V38 is 5920. Use the header's payloadLength. */
+export const BULK_PARAMS_BYTES = 5692;
 
 /** @deprecated Use BULK_PARAMS_BYTES. */
 export const BULK_PARAMS_SIZE = BULK_PARAMS_BYTES;
@@ -30,13 +30,13 @@ export const BULK_HEADER_BYTES = 16;
 /** @deprecated Use BULK_HEADER_BYTES. */
 export const BULK_HEADER_SIZE = BULK_HEADER_BYTES;
 
-/** WireGlobalParams; its first float is preamp_gain_db. Offset 16 since V16. */
-export const BULK_GLOBAL_OFFSET = 16;
+/** BulkHeader.flags on a SET: apply the wiring and other device settings too. Needs admin (Link spec 6.3). */
+export const BULK_FLAG_DEVICE = 0x00000001;
 
-/** WireMasterVolume.master_volume_db, float32 LE, from V30 to V37 (V31 to V33 and V35 to V37 only append; V34 changes input-config bytes only). Use bulkMasterVolumeOffset. */
-export const BULK_MASTER_VOLUME_OFFSET = 4700;
+/** WireMasterVolume.master_volume_db, float32 LE, from V41. Use bulkMasterVolumeOffset. */
+export const BULK_MASTER_VOLUME_OFFSET = 5524;
 
-/** The same field at V38, which drops the sub output and shrinks every channel-sized array before it. */
+/** The same field from V38 to V40, before V41 laid the whole block out again. */
 export const BULK_MASTER_VOLUME_OFFSET_V38 = 4404;
 
 /** master_volume_db sentinel meaning muted (the firmware's mute value). */
@@ -87,6 +87,8 @@ export interface BulkHeader {
   payloadLength: number;
   fwVersionMajor: number;
   fwVersionMinor: number;
+  /** BULK_FLAG_* bits, for a SET. A GET always reports 0. */
+  flags: number;
 }
 
 /**
@@ -110,6 +112,7 @@ export function decodeBulkHeader(blob: Uint8Array): BulkHeader {
     payloadLength: view.getUint16(6, true),
     fwVersionMajor: view.getUint16(8, true),
     fwVersionMinor: view.getUint16(10, true),
+    flags: view.getUint32(12, true),
   };
 }
 
@@ -118,10 +121,10 @@ export function decodeBulkHeader(blob: Uint8Array): BulkHeader {
  * of its PARAM_CHANGED notifications.
  *
  * @param wireVersion A version isSupportedBulkVersion accepts.
- * @returns 4700 for wire versions 30 to 37, 4404 from 38.
+ * @returns 4404 for wire versions 38 to 40, 5524 from 41.
  */
 export function bulkMasterVolumeOffset(wireVersion: number): number {
-  return wireVersion >= 38 ? BULK_MASTER_VOLUME_OFFSET_V38 : BULK_MASTER_VOLUME_OFFSET;
+  return wireVersion >= 41 ? BULK_MASTER_VOLUME_OFFSET : BULK_MASTER_VOLUME_OFFSET_V38;
 }
 
 /**
@@ -141,23 +144,11 @@ export function readMasterVolumeDb(blob: Uint8Array): number {
 }
 
 /**
- * Reads the global preamp gain, the first float of WireGlobalParams at offset 16.
- *
- * @param blob A bulk blob whose version isSupportedBulkVersion accepts.
- * @returns The gain in dB.
- * @throws LinkDecodeError when the blob is too short.
- */
-export function readGlobalPreampDb(blob: Uint8Array): number {
-  requireLength(blob, BULK_GLOBAL_OFFSET + FLOAT32_BYTES, "bulk global preamp");
-  return dataViewOf(blob).getFloat32(BULK_GLOBAL_OFFSET, true);
-}
-
-/**
  * Whether the blob's wire version is one these offsets were checked against.
  * Later versions are refused, not assumed: a version bump can move fields.
  *
  * @param header The blob's decoded header.
- * @returns True when the bulk accessors above may be used.
+ * @returns True when the master volume accessors above may be used.
  */
 export function isSupportedBulkVersion(header: BulkHeader): boolean {
   return header.wireVersion >= BULK_MIN_WIRE_VERSION && header.wireVersion <= BULK_WIRE_VERSION;
@@ -186,7 +177,7 @@ const STATUS_TAIL_BYTES = 7;
 /**
  * Decodes the combined meter packet.
  *
- * Layout (as captured from v1.1.6-beta5 firmware, wire version 32):
+ * Layout (as captured from firmware 1.1.7, wire version 42):
  *   peaks[numChannels] u16 LE, cpu0 u8, cpu1 u8, clip_flags u32 LE,
  *   active_input_channels u8
  *
@@ -321,6 +312,10 @@ export enum NotifyEvent {
   BT_NOW_PLAYING = 0x14,
   BT_AAC = 0x15,
   INPUT_SOURCES = 0x16,
+  /** An automation ran, was dropped or was stopped. */
+  CS_AUTOMATION = 0x17,
+  /** The STORE.SAVE_STATE flags changed. */
+  SAVE_STATE = 0x18,
 }
 
 /** ParamSource, spec section 3.7. Unknown values mean "someone else changed it". */
@@ -339,6 +334,8 @@ export enum ParamSource {
   UDP = 10,
   /** BLE control: another host holding the device's wireless control, unless the hub's link is ble (Link spec 8.3). */
   BLE = 11,
+  /** An automation running by itself. */
+  AUTOMATION = 12,
 }
 
 interface NotifyPacketBase {

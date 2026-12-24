@@ -54,7 +54,7 @@ static void rejects_malformed_requests(void)
 static void encodes_cmd_responses(void)
 {
     size_t length = test_fixture_read("frames/cmd_response_platform.bin", fixture, sizeof(fixture));
-    const uint8_t platform[] = {0x01, 0x01, 0x17, 0x09, 0x01, 0x07, 0x00};
+    const uint8_t platform[] = {0x01, 0x01, 0x17, 0x08, 0x01, 0x07, 0x00};
     size_t made = link_encode_cmd_response(encoded, sizeof(encoded), 8, 0x00, platform, 7);
     CHECK(made == length && memcmp(encoded, fixture, length) == 0);
 
@@ -84,11 +84,11 @@ static void encodes_an_empty_notify_without_a_packet(void)
 static void encodes_a_poll(void)
 {
     const size_t length = test_fixture_read("frames/poll_status.bin", fixture, sizeof(fixture));
-    uint8_t status[41];
-    for (int i = 0; i < 41; i++) {
+    uint8_t status[39];
+    for (int i = 0; i < 39; i++) {
         status[i] = (uint8_t)i;
     }
-    const size_t made = link_encode_poll(encoded, sizeof(encoded), 100, 0, 2, status, 41);
+    const size_t made = link_encode_poll(encoded, sizeof(encoded), 100, 0, 2, status, 39);
     CHECK(made == length && memcmp(encoded, fixture, length) == 0);
 }
 

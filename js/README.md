@@ -85,8 +85,8 @@ Each module is usable on its own, and `index.ts` re-exports their public parts:
 - `discovery.ts` - finding a hub without DNS-SD (Link spec 3.2 and 3.3):
   `parseHostInput`, `infoUrl`, `webSocketUrl` and `fetchHubInfo`, which gives
   up after 5 s unless given its own `AbortSignal`.
-- `decoders.ts` - the firmware payloads Link carries verbatim: the bulk header,
-  master volume and global preamp accessors, the combined status frame, the
+- `decoders.ts` - the firmware payloads Link carries verbatim: the bulk header
+  and master volume (wire V38 to V42), the combined status frame, the
   platform reply and v2 notification packets. Every offset is documented with
   the wire version it belongs to.
 - `base64.ts` - standard base64 for the `_b64` fields, and base64url tokens.

@@ -435,7 +435,8 @@ void hub_commands_handle_frame(hub_t *hub, int slot, const uint8_t *data, size_t
     }
 
     const link_class_t class_ =
-        link_policy_class(link_policy_command_id(command.request, command.index), command.is_get);
+        link_policy_request_class(link_policy_command_id(command.request, command.index),
+                                  command.is_get, command.value, command.payload, command.length);
     uint8_t status = admission_status(hub, session, &command, class_);
     if (status == DSPI_STATUS_OK && rta_stop_swallowed(hub, session, &command)) {
         answer_swallowed_stop(hub, slot, session, command.tag);

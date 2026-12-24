@@ -66,28 +66,57 @@ describe("policy table", () => {
     }
   });
 
+  it("lets a control user change the sound and arm automations", () => {
+    for (const name of [
+      "STORE.PRESET_LOAD",
+      "STORE.PRESET_UNDO",
+      "STORE.RESET_SOUND",
+      "DYN.TONE_BASS",
+      "LINK.ENTRY",
+      "CS.AUTO_ARM",
+    ]) {
+      expect(byName(name).classes.set, name).toBe("control");
+    }
+  });
+
+  // Hubs class a bulk SET by its device flag, which no row can express.
+  it("states the device flag exception on both bulk SETs", () => {
+    for (const name of ["STORE.ALL_PARAMS", "STORE.ALL_PARAMS_CHUNK"]) {
+      expect(byName(name).classes.set, name).toBe("control");
+      expect(byName(name).note, name).toContain("byte 12 bit 0");
+    }
+  });
+
   it("lets a viewer read the limiter but not change it", () => {
     const threshold = byName("DYN.LIMITER_THRESHOLD");
     expect(threshold.id).toBe(0x0711);
     expect(threshold.classes).toEqual({ get: "read", set: "control" });
   });
 
-  // Each of these shares its command number with a control-class 1.1.6
-  // opcode, so a table keyed by bRequest alone would let any control
-  // session run it (firmware migration guide 13.3.8).
+  // Device settings, pins and the ways to store or erase them. Many of these
+  // share a command number with a control-class 1.1.6 opcode, so a table keyed
+  // by bRequest alone would open them to any control session.
   it.each([
     ["SYS.ENTER_BOOTLOADER", 0x0130],
-    ["STORE.FACTORY_RESET", 0x0230],
     ["STORE.STARTUP", 0x0216],
+    ["STORE.PRESET_RECALL", 0x0218],
+    ["STORE.SAVE_POLICY", 0x0220],
+    ["STORE.SAVE_NOW", 0x0222],
+    ["STORE.SAVE_HOLD", 0x0223],
+    ["STORE.TEMPORARY", 0x0224],
+    ["STORE.ERASE", 0x0231],
     ["INPUT.I2S_RX_PIN", 0x0330],
     ["INPUT.I2S_RX_RATE", 0x0332],
     ["INPUT.ADAT_RX_CLOCK_MODE", 0x0342],
     ["OUTPUT.TYPE", 0x0410],
+    ["OUTPUT.SLOT_COUNT", 0x0416],
+    ["OUTPUT.ENABLE", 0x0417],
     ["OUTPUT.ADAT_TX_ENABLE", 0x0430],
-    ["CS.SAVE", 0x0a18],
+    ["ROUTE.STARTUP_VOLUME", 0x0551],
     ["CS.IR_LEARN_ARM", 0x0a32],
     ["CS.IR_CMD", 0x0a34],
     ["CS.MACRO_STEP", 0x0a54],
+    ["CS.AUTO_TRIGGER", 0x0a5a],
     ["CS.DISPLAY_CONFIG", 0x0a70],
     ["CS.DISPLAY_PAGE", 0x0a74],
     ["XPORT.UART_CONFIG", 0x0b10],

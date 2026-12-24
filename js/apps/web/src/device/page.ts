@@ -39,7 +39,7 @@ const FLOAT32_BYTES = 4;
 
 /** When neither the hub nor a snapshot gives the channel count: an RP2350's,
  * the larger platform, so no channel goes unshown. */
-const FALLBACK_CHANNELS = 17;
+const FALLBACK_CHANNELS = 16;
 /** Inputs to assume when the device's own layout could not be read. */
 const FALLBACK_INPUTS = 8;
 /** The largest GET a CMD can ask for (wLength is a u16). */

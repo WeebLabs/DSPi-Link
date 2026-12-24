@@ -53,13 +53,14 @@ ground wire is still needed.
 
 ### 2. Turn on the DSPi's UART
 
-The bridge needs DSPi firmware 1.1.7 or later; update the DSPi in DSPi
-Console first if it runs anything older. Bridge firmware 0.1.0 is the last
+The bridge needs DSPi firmware 1.1.7, beta 4 or later for every feature.
+Earlier 1.1.7 betas still connect. Update the DSPi in DSPi Console first if it
+runs anything older. Bridge firmware 0.1.0 is the last
 release that works with firmware 1.1.6.
 
 The DSPi accepts this setting only over USB, so set it once in DSPi Console
-with the DSPi plugged in. The DSPi keeps it, even through its own factory
-reset.
+with the DSPi plugged in. The DSPi keeps it through restarts and a sound
+reset. Erasing the DSPi's device settings turns it off again.
 
 | Setting | Value |
 |---------|-------|

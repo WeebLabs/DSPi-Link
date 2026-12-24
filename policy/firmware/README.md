@@ -1,9 +1,9 @@
 # Firmware command registry
 
 Copies of two files from the DSPi firmware repository, taken at commit
-`871ca71` on `release/v1.1.7` (firmware 1.1.7 after beta 3, with Control
-Surface channel masks, the wireless source list, VBAN and aptX, 2026-12-21;
-not yet tagged):
+`61fb265` on `release/v1.1.7` (firmware 1.1.7 after beta 3, with device
+settings that save themselves, preset undo, tone controls, channel links,
+automations and the output slot count, 2026-12-24; not yet tagged):
 
 | File | Firmware path | What it is |
 |------|---------------|------------|

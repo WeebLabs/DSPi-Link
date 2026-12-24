@@ -1,8 +1,8 @@
 # DSPi Link Protocol Specification
 
 *Version: 1.3 (draft)*
-*Status: draft. Version 1.3 tracks DSPi firmware 1.1.7, whose vendor commands are paged. dspi-link-js and the ESP32 bridge (`spec/esp32_bridge_spec.md`) implement 1.3; the DSPi Console `feature/dspi-link` branch implements 1.1*
-*Last updated: 2026-12-21 (the change history is in section 13)*
+*Status: draft. Version 1.3 tracks DSPi firmware 1.1.7, whose vendor commands are paged. The full feature set needs 1.1.7 beta 4 or later, and earlier 1.1.7 betas still attach (section 10). dspi-link-js, the ESP32 bridge (`spec/esp32_bridge_spec.md`) and DSPi Console implement 1.3*
+*Last updated: 2026-12-24 (the change history is in section 13)*
 
 DSPi Link is the local-network protocol through which a **hub** (DSPi Console
 in gateway mode, or a standalone bridge such as an ESP32 wired to a DSPi over
@@ -28,7 +28,8 @@ only where it describes what a hub does with such a device.
    USB, UART and I2C with full parity, and over Wi-Fi on boards with a radio
    apart from bootloader entry and the USB-only commands. Link carries that same shape byte for
    byte. When the firmware adds a command, every hub and client can use it
-   with no change to this protocol. The hub never interprets command payloads.
+   with no change to this protocol. The hub never interprets command payloads,
+   apart from one bit it reads to authorize a bulk SET (section 6.3).
 2. **Firmware payloads travel verbatim.** Notification packets, meter frames,
    RTA frames and bulk blobs are relayed exactly as the device produced them.
    Clients decode them with the same code they would use over USB, and the
@@ -305,7 +306,7 @@ A fixed PIN is long-lived, so it follows different rules:
 |------|-----|
 | `viewer` | Issue `GET`-direction commands classed *read*, subscribe to polls, receive notifications. |
 | `control` | Everything `viewer` can, plus `SET` commands classed *control* (EQ, routing, volumes, presets, DSP features, test signals, RTA). |
-| `admin` | Everything, including *config* (pins, input sources, control interfaces, control surfaces, flash writes of device-level config, factory reset, bootloader entry, firmware install, hub settings, client management). |
+| `admin` | Everything, including *config* (pins, input sources, control interfaces, control surfaces, every other device setting, saving and erasing them, bootloader entry, firmware install, hub settings, client management). |
 
 The hub classifies each command, by its command ID and direction, into
 *read*, *control* or *config* with a table it owns and maintains. The hub
@@ -323,27 +324,38 @@ Every GET is *read*: in firmware 1.1.7 a GET never changes device state. The
 only side effect any GET has is that a read of analyser bands or bins keeps
 the analyser running (section 7.15). The class of a SET is what the change
 does, not which flags the firmware gives the command: a flash write is not
-*config* by that fact alone, and preset save, load, delete and naming, the
-device and input source names, the input source and the bulk SET are
-*control*.
+*config* by that fact alone, and preset save, load, delete, undo and naming,
+the sound reset, the device and input source names, the input source and the
+bulk SET without its device flag are *control*.
 
-Two *control* commands can reach hardware configuration under one device
-setting. When the device's output-config persistence mode is "with preset"
-(set by `STORE.OUTPUT_CONFIG_MODE` 0x0220, which is *config*), the firmware
-applies the output pins, output types, I2S BCK/MCK pins, S/PDIF RX pin and
-ADAT configuration carried in a bulk blob (`STORE.ALL_PARAMS` SET, 0x0240) or
-a preset slot (`STORE.PRESET_LOAD` 0x0211), so a `control` session can change
-the wiring through those two commands. In the default "independent" mode they
-change live parameters only. This is an accepted trade-off: the two commands
-stay *control* because they are the normal way a control user restores a
-configuration, and an admin who wants control users kept away from the
-wiring leaves the device in independent mode.
+**A bulk SET with the device flag is *config*.** The bulk block holds the
+sound and also the wiring and other device settings. The device applies the
+second part only when bit 0 of the block's header flags, the byte at offset
+12, is set. A hub therefore reads that one bit before it classes the SET.
+
+- For `STORE.ALL_PARAMS` (0x0240) the byte is `payload[12]`.
+- For `STORE.ALL_PARAMS_CHUNK` (0x0241) `wValue` is the chunk's offset in the
+  block, so the byte is `payload[12 - wValue]` when
+  `wValue <= 12 < wValue + wLength`. This holds however the header is split
+  over chunks.
+- With the bit set the SET is *config*. With it clear, or when the payload
+  does not hold that byte, the SET keeps the class in the table, *control*.
+
+This is the only part of a command payload a hub looks at. A bulk GET always
+reports the flag as 0, so writing back a block that was read changes no
+device setting. `policy.denied_ids` cannot express the rule: it leaves both
+commands out for a `control` session, whose client must expect
+`0x81 DENIED` for a SET with the flag on.
+
+**One *control* command can still change the wiring.** A preset may be saved
+with its own wiring, which `STORE.PRESET_LOAD` (0x0211) then applies. Only an
+admin can turn that on, because `STORE.PRESET_RECALL` (0x0218) is *config*.
+Any other preset leaves the wiring alone.
 
 A command with both directions has one class per direction, and the two
 usually differ: `DYN.LIMITER_THRESHOLD` (0x0711) is *control* to set and
-*read* to get, and `OUTPUT.LATENCY` (0x0420), a device-global flash write
-followed by a muted output restart, is *config* to set. Section 9.3 gives the
-table encoding.
+*read* to get, and `OUTPUT.LATENCY` (0x0420), a device setting that restarts
+the outputs muted, is *config* to set. Section 9.3 gives the table encoding.
 
 ### 6.4 Transport security
 
@@ -440,7 +452,7 @@ can be granted less while others poll.
 ```json
 {"t": "auth.token", "id": 1, "token": "<base64url>"}
 {"t": "ok", "id": 1, "session": 12, "role": "control",
- "policy": {"denied": [], "denied_ids": [[304,0],[560,0]]}}
+ "policy": {"denied": [], "denied_ids": [[304,0],[561,0]]}}
 
 {"t": "auth.pair", "id": 1, "pin": "482913", "name": "Living Room iPad", "role": "control"}
 {"t": "ok", "id": 1, "session": 12, "role": "control", "token": "<base64url>", "policy": {...}}
@@ -457,10 +469,11 @@ can be granted less while others poll.
 
 `policy.denied_ids` lists the commands the session's role may not send, as
 `[id, dir]` pairs (section 6.3). The example denies `SYS.ENTER_BOOTLOADER`
-(0x0130) and `STORE.FACTORY_RESET` (0x0230), both SETs. `policy.denied` is
-the 1.2 field, which held `[bRequest, dir]` pairs; a 1.3 hub always sends it
-empty, because a `bRequest` cannot name a paged command, so a 1.2 client
-greys out nothing and the hub still enforces the role. Added in 1.3.
+(0x0130) and `STORE.ERASE` (0x0231), both SETs. A real list is longer.
+`policy.denied` is the 1.2 field, which held `[bRequest, dir]` pairs; a 1.3
+hub always sends it empty, because a `bRequest` cannot name a paged command,
+so a 1.2 client greys out nothing and the hub still enforces the role. Added
+in 1.3.
 
 ### 7.4 Device inventory
 
@@ -468,9 +481,9 @@ greys out nothing and the hub still enforces the role. Added in 1.3.
 {"t": "device.list", "id": 5}
 {"t": "ok", "id": 5, "devices": [
   {"handle": 0, "serial": "E46058388B1A2E2C", "name": "Living room",
-   "platform": 1, "fw": "1.1.7", "fw_beta": 0, "outputs": 9, "inputs": 8,
+   "platform": 1, "fw": "1.1.7", "fw_beta": 0, "outputs": 8, "inputs": 8,
    "protocol": {"major": 1, "minor": 0},
-   "wire_version": 32, "state": "online", "link": "usb",
+   "wire_version": 42, "state": "online", "link": "usb",
    "locked_by": null}
 ]}
 ```
@@ -481,7 +494,7 @@ greys out nothing and the hub still enforces the role. Added in 1.3.
 | `serial` | `SYS.SERIAL` (0x0121). |
 | `name` | The board's own name (`SYS.DEVICE_NAME` 0x0124) when it is set. Otherwise the hub-stored name, and failing that a default derived from the serial. The hub applies this order each time the device comes online. |
 | `platform`, `fw`, `outputs` | `SYS.PLATFORM` (0x0120), 7-byte read with the same layout as the 1.1.6 `REQ_GET_PLATFORM` reply. `fw` is `major.minor.patch` from bytes 1, 4 and 5, or from the byte 2 nibbles on legacy firmware that returns only 4 bytes. |
-| `fw_beta` | Byte 6 of the same read: the beta number, 0 for a final release. Betas of one patch share its `fw` string, so this is the only field that tells them apart. A hub omits it when the device returns fewer than 7 bytes, and a client treats a missing field as unknown, not as 0. Added in 1.1. |
+| `fw_beta` | Byte 6 of the same read: the beta number, 0 for a final release. Betas of one patch share its `fw` string, so this is the only field that tells them apart. A build made between two betas still reports the earlier one, so a client never gates a feature on it (section 10). A hub omits it when the device returns fewer than 7 bytes, and a client treats a missing field as unknown, not as 0. Added in 1.1. |
 | `protocol` | The device's vendor protocol version, `major` and `minor` from bytes 4 and 5 of `SYS.PROTOCOL_INFO` (0x0110). Absent for a legacy device. Added in 1.3. |
 | `inputs` | Compile-time input count if the hub knows it; else omitted. A client that needs the channel layout and finds `inputs` missing reads it from the bulk header (`STORE.ALL_PARAMS`). |
 | `wire_version` | From the bulk header, if the hub has read it; else omitted. Clients must still read it themselves. |
@@ -541,8 +554,9 @@ in-flight limit: while another session holds the device's lock (section 7.7)
 the rename answers `locked`, and past the limit it answers `busy`. A board that is not attached, or an
 unknown handle, answers `no_device`. For a legacy device that a hub lists,
 the hub changes its stored name and emits `device.changed` itself. Names stored on the board
-travel with it, so it keeps its name on any hub or computer. A board rename
-restarts the board's outputs briefly.
+travel with it, so it keeps its name on any hub or computer. The new name
+shows at once, and the board stores it a little later with its other
+settings (section 7.16).
 
 A hub that holds a stored name for a board reporting an empty
 name writes the stored name to the board once at attach. It deletes its
@@ -555,7 +569,7 @@ clear is never undone. The full rules are in the firmware repo's
 
 ```json
 {"t": "device.snapshot", "id": 6, "handle": 0}
-{"t": "ok", "id": 6, "handle": 0, "wire_version": 32, "age_ms": 120,
+{"t": "ok", "id": 6, "handle": 0, "wire_version": 42, "age_ms": 120,
  "bulk_b64": "<STORE.ALL_PARAMS blob, base64>", "status_b64": "<MEAS.LEVELS response>"}
 ```
 
@@ -580,7 +594,7 @@ several sessions are executed once and fanned out.
 
 ```json
 {"t": "poll.subscribe", "id": 8, "handle": 0, "polls": [
-  {"slot": 0, "req": 16,  "val": 0, "idx": 2306, "len": 41, "hz": 10},
+  {"slot": 0, "req": 16,  "val": 0, "idx": 2306, "len": 39, "hz": 10},
   {"slot": 1, "req": 35,  "val": 3, "idx": 2306, "len": 82, "hz": 15}
 ]}
 {"t": "ok", "id": 8, "granted": [{"slot": 0, "hz": 10}, {"slot": 1, "hz": 12}]}
@@ -593,7 +607,7 @@ several sessions are executed once and fanned out.
 carries the page: slot 0 polls `MEAS.LEVELS` (0x0910, `idx` 0x0902) and slot
 1 polls `MEAS.RTA_BANDS` (0x0923) for analyser channel 3. `len` must not be 0
 and must fit the device: the levels frame above is `2 * channels + 7` bytes,
-41 on a 17-channel RP2350 and 21 on a 7-channel RP2040, so a client reads the
+39 on a 16-channel RP2350 and 19 on a 6-channel RP2040, so a client reads the
 channel count from the bulk header first. `slot` is a session-chosen number 0..15 that comes back
 in each `POLL` frame.
 The hub may grant a lower rate than requested to stay inside
@@ -635,17 +649,20 @@ on a remote hub through `lock.acquire`, and releases it on every exit:
 | Configuration import (`.dspipreset` apply) | `Applying configuration` | 60000 |
 | Preset save (`STORE.PRESET_SAVE`) | `Saving preset` | 5000 |
 | Preset copy (two saves and the wait between them) | `Copying preset` | 10000 |
-| Output configuration save (`STORE.OUTPUT_CONFIG_SAVE`) | `Saving output configuration` | 5000 |
+| Preset undo (`STORE.PRESET_UNDO`) | `Undoing a preset change` | 5000 |
 | Flash save (a `STORE.PRESET_SAVE` to the active slot; firmware 1.1.7 has no separate flash save) | `Saving to flash` | 5000 |
+| Device backup to a file, renewed between steps | `Backing up the device` | 60000 |
+| Restore from a backup file, renewed between steps | `Restoring a backup` | 60000 |
 | IR learn, from arm until the result, cancel or timeout | `Learning an IR code` | 15000 |
 | Firmware install, from before `SYS.ENTER_BOOTLOADER` until the install ends | `Installing firmware` | 60000 |
 
 If the lock is refused the flow sends nothing and says "Another console is
-applying changes". The same wording appears briefly in the status row when an
-ordinary command is answered `0x85 LOCKED`. The Console's configuration
-import applies its document as individual commands, not the `STORE.ALL_PARAMS` SET.
-A firmware install's lock normally ends with the device: the reboot detaches
-it from the hub.
+applying changes". The backup and restore flows also hold off saving on the
+device while they run (section 7.16). The same wording appears briefly in the
+status row when an ordinary command is answered `0x85 LOCKED`. The Console's
+configuration import applies its document as individual commands, not the
+`STORE.ALL_PARAMS` SET. A firmware install's lock normally ends with the
+device: the reboot detaches it from the hub.
 
 ### 7.8 Firmware install (Console hubs)
 
@@ -660,9 +677,10 @@ it from the hub.
 Requires `admin` and implicitly takes the lock. The hub validates the SHA-256
 before touching the device, enters the bootloader (`SYS.ENTER_BOOTLOADER`,
 0x0130, a zero-length SET; `REQ_ENTER_BOOTLOADER` 0xF0 on a legacy device),
-copies the UF2 and
-waits for the device to re-enumerate with the expected version. The device is
-`updating` throughout and `device.changed` fires at each state.
+copies the UF2 and waits for the device to re-enumerate with the expected
+version. The device first stores any settings it has not saved yet, so it can
+take up to about 1 s longer to leave. The device is `updating` throughout and
+`device.changed` fires at each state.
 
 A hub answers `fw.install` for a device whose `link` is `wifi` or `ble` with
 `err` `unsupported`, because the firmware refuses bootloader entry over Wi-Fi
@@ -855,6 +873,89 @@ reads auto-start the analyser) but cannot choose channels. Letting viewers
 take part is a possible later relaxation and would need the same per-session
 rules above.
 
+### 7.16 Saving and presets
+
+*Added in 1.3. Last updated: 2026-12-24 (firmware `61fb265`).*
+
+This section is what a hub or client needs to know about how the device
+stores things. It describes firmware with the STORE page at revision 3
+(section 10). The firmware's `commands.md` section 7 gives the byte layouts,
+and its `persistence_redesign_spec.md` gives the reasons.
+
+**Device settings save themselves.** Wiring, pins, device and input names,
+the output limiter and latency, the control interfaces and Control Surfaces
+belong to the device. The device stores a change by itself, 3 s after the
+last one unless it is set otherwise. `STORE.SAVE_POLICY` (0x0220) changes that
+wait, or makes the device wait until the audio is silent. The volumes, the
+selected input and the output limiter always wait for silence. No client
+sends a save command after a change. A save while audio plays makes a short
+dip in it, whichever client caused the save.
+
+**What is waiting.** `STORE.SAVE_STATE` (0x0221, 16 bytes) says whether a
+change waits to be stored, whether saving is held, and whether the last
+write failed. It also says whether the device went back to older settings
+after a crash. `NOTIFY_EVT_SAVE_STATE` (0x18) arrives when those flags
+change. `STORE.SAVE_NOW` (0x0222) saves without waiting.
+
+**Holding saves.** `STORE.SAVE_HOLD` (0x0223, 1 byte) lets a client try
+device settings before keeping them, or restore many of them as one step.
+
+| Value | Effect |
+|-------|--------|
+| 1 | Starts a hold, or extends the one that runs. Nothing is stored meanwhile, except a preset save. |
+| 0 | Ends the hold and saves. |
+| 2 | Ends the hold and puts the stored device settings back. |
+
+- **An abandoned hold is a discard.** It ends by itself 10 s after the last
+  value 1, with the effect of value 2. A client repeats 1 about every 3 s
+  for as long as it needs the hold.
+- **The hold belongs to the device, not to a session.** Value 2 puts back
+  every client's unsaved device settings. A client takes the device lock
+  (section 7.7) before it starts a hold and keeps it until the hold ends.
+- A discard leaves the sound alone, and also the values the device remembers
+  as they change, which are the active preset, the volumes, the selected input
+  and the auxiliary outputs. It restarts the outputs muted. It sends
+  `NOTIFY_EVT_INPUT_SOURCE_NAME` (0x0F) or `NOTIFY_EVT_DEVICE_NAME` (0x10)
+  for each name it puts back, then `BULK_INVALIDATED`. The hold flag (0x0010) in `STORE.SAVE_STATE` clears once
+  it is done.
+- A discard can also put the stored UART settings back. If a host turned the
+  UART on during the hold, a bridge loses the device.
+- `STORE.SAVE_NOW` answers `0x18 VC_ERR_STATE` during a hold.
+
+**Temporary changes.** A change to a device setting is stored when it comes
+from a host over any link. One made with a physical control is stored only for
+the remembered values, and one made by an automation never is.
+`STORE.TEMPORARY` (0x0224) lists the limiter, latency, LG Sound Sync and
+automation settings that differ from the stored ones for this reason. Its SET
+keeps them (1) or puts them back (2).
+
+**Presets change only when asked.** The sound is stored by
+`STORE.PRESET_SAVE` (0x0210) and nothing else. `STORE.PRESET_UNDO` (0x0217)
+takes back the last save or delete, one step, and answers
+`0x18 VC_ERR_STATE` when there is nothing to take back.
+`STORE.RESET_SOUND` (0x0230) returns the live sound to its defaults and
+stores nothing.
+
+**`OK` means accepted, not finished.** The device runs preset saves, loads,
+deletes and undos, and sound resets, in the order they arrive. Up to 14 can
+wait, and the next answers `0x17 VC_ERR_BUSY`. While a preset save waits, a
+bulk transfer is refused with `0x04 BULK_LOCKED` or `0x17 VC_ERR_BUSY`, and
+the client retries it. A client learns the result as follows.
+
+| Command | What tells the client it is done |
+|---------|----------------------------------|
+| `STORE.PRESET_LOAD` | `PRESET_LOADED` (0x04), then `BULK_INVALIDATED` (0x03) |
+| `STORE.RESET_SOUND` | `BULK_INVALIDATED` |
+| `STORE.PRESET_DELETE`, `STORE.PRESET_UNDO` | A read of `STORE.DIRECTORY` (0x0215) or `STORE.PRESET_UNDO`. For the active preset also `BULK_INVALIDATED`. |
+| `STORE.PRESET_SAVE` | No event of its own. The save count in `STORE.SAVE_STATE` goes up, or its flag 0x0020 reports a failed write. |
+| `STORE.SAVE_NOW`, `STORE.SAVE_HOLD` | `NOTIFY_EVT_SAVE_STATE`, or a read of `STORE.SAVE_STATE` |
+
+**Erasing.** `STORE.ERASE` (0x0231) empties the presets, the device settings
+or the wireless settings and then restarts the board. It is USB only. A hub
+sees the device leave and return, as after any restart. Erasing the device
+settings turns the UART off again, so a bridge does not find the device until
+someone sets it up over USB (section 9.2).
+
 ---
 
 ## 8. Data plane (binary frames)
@@ -989,7 +1090,8 @@ Rules:
   than `wLength` (the firmware clamps). Clients size by `length`.
 - **Bulk.** `STORE.ALL_PARAMS` (0x0240) goes through unchanged in both
   directions: a GET with `wLength` up to `max_payload`, and a SET of exactly
-  the blob size (6136 bytes for wire formats 32 and 34, 6252 for 35, 6284 for 36, 6292 for 37, 5920 for 38). Clients never use the
+  the blob size (5692 bytes for wire formats 41 and 42, 5920 for 38). A SET
+  whose device flag is on needs an admin (section 6.3). Clients never use the
   chunked form `STORE.ALL_PARAMS_CHUNK` (0x0241) over Link; how the hub moves
   the blob to the device is its own business (single-shot on macOS, chunked
   on a Windows hub, one UART frame on a bridge, 512-byte chunks over Wi-Fi,
@@ -1001,8 +1103,9 @@ Rules:
   about 160 ms, 280 ms for bulk (`esp32_bridge_spec.md` section 7.2). Over
   Wi-Fi a hub gives up after about 2.3 s of resends (section 9.1.2), and
   over BLE after about 6 s (section 9.1.3).
-  Flash-writing commands can blind the device for about 45 ms; hubs must
-  not treat one timeout as a device loss.
+  A flash write can blind the device for about 45 ms. The device saves its
+  settings by itself (section 7.16), so this can happen during any command,
+  and hubs must not treat one timeout as a device loss.
 - **Bootloader entry (`SYS.ENTER_BOOTLOADER`, 0x0130)** is `config` class. After it, the hub reports
   the device `offline`, then `removed` if it does not return within 60 s
   (Console hubs that were asked to install firmware handle this themselves).
@@ -1049,6 +1152,12 @@ link. Any other wireless source comes from another host that holds the
 device's wireless control (sections 9.1.2 and 9.1.3), so a hub whose link is
 `usb` or `uart` never consumes an entry for `UDP` or `BLE`, and relays such
 a packet with `origin` 0. Added in 1.3.
+
+A change made by an automation on the device carries source `AUTOMATION`
+(12). It never consumes an entry, whatever the link, and is relayed with
+`origin` 0. `NOTIFY_EVT_CS_AUTOMATION` (0x17) and `NOTIFY_EVT_SAVE_STATE`
+(0x18) carry no source byte, so they are relayed with `origin` 0 too. Added
+in 1.3.
 
 A gap in the Link `tag` sequence, or a gap in the firmware `seq`, means the
 session missed events; the client re-reads state (`device.snapshot` or
@@ -1133,8 +1242,8 @@ DSPi Console for Windows implements the same hub with these differences,
 none of which are visible to clients:
 
 - **Bulk transfers.** WinUSB caps a control transfer's data stage at 4096
-  bytes, so a Windows hub cannot issue `STORE.ALL_PARAMS` for the 5920-byte
-  blob (wire V38; the size changes with the wire format).
+  bytes, so a Windows hub cannot issue `STORE.ALL_PARAMS` for the 5692-byte
+  blob (wire V42; the size changes with the wire format).
   It serves a client's `STORE.ALL_PARAMS` GET by running the chunked read
   (`STORE.ALL_PARAMS_CHUNK`, 0x0241, 2048-byte chunks, `wValue` the byte
   offset) and returning the concatenated blob in one CMD response, and
@@ -1145,7 +1254,8 @@ none of which are visible to clients:
   That includes a read of `SYS.LAST_RESULT`, so after a refused chunk the
   hub reads the reason, forwards it, and does not resume the session. If a
   client itself sends `STORE.ALL_PARAMS_CHUNK`, the hub passes it through
-  unchanged on any USB hub kind.
+  unchanged on any USB hub kind, once it has classed the chunk by section
+  6.3.
 - **Status mapping.** WinUSB pipe stall (`ERROR_GEN_FAILURE` on the
   transfer) is a STALL, explained through `SYS.LAST_RESULT` as in section
   9.1; `ERROR_SEM_TIMEOUT` maps to `TIMEOUT`; `ERROR_DEVICE_NOT_CONNECTED` to
@@ -1166,7 +1276,7 @@ none of which are visible to clients:
 
 ### 9.1.2 Wi-Fi device link
 
-*Added in 1.3. Last updated: 2026-12-21 (firmware `871ca71`: the Wi-Fi country is read only, and `RADIO.WL_SOURCES` holds the wireless source settings). Previously 2026-12-13 (firmware `fc34093`: the same messages also travel over BLE (section 9.1.3) and share one holder, open mode is on by default, DISCOVER byte 7 bit 0 and byte 64 bit 2, telemetry over BLE; the choice between links moves to section 9.1.4). Previously 2026-12-10 (firmware `908d029`: only bootloader entry is wired-only, factory reset keeps radio settings). Previously 2026-12-09 (telemetry push datagram, the wired-only list as the firmware registry flags it, policy rows for the RADIO page). Previously 2026-12-06 (one network controller at a time, open mode, firmware DISCOVER reply of 97 bytes).*
+*Added in 1.3. Last updated: 2026-12-24 (firmware `61fb265`: the sound reset replaces factory reset, and `STORE.ERASE` is USB only). Previously 2026-12-21 (firmware `871ca71`: the Wi-Fi country is read only, and `RADIO.WL_SOURCES` holds the wireless source settings). Previously 2026-12-13 (firmware `fc34093`: the same messages also travel over BLE (section 9.1.3) and share one holder, open mode is on by default, DISCOVER byte 7 bit 0 and byte 64 bit 2, telemetry over BLE; the choice between links moves to section 9.1.4). Previously 2026-12-10 (firmware `908d029`: only bootloader entry is wired-only, factory reset keeps radio settings). Previously 2026-12-09 (telemetry push datagram, the wired-only list as the firmware registry flags it, policy rows for the RADIO page). Previously 2026-12-06 (one network controller at a time, open mode, firmware DISCOVER reply of 97 bytes).*
 
 A DSPi built for a Pico W or Pico 2 W can be controlled over Wi-Fi through
 its UDP control service. A Console hub may reach such a device that way, as
@@ -1387,22 +1497,24 @@ Otherwise it tells the user that control can be taken at the hub.
 - The hub forwards the reply status as section 8.1 says. While a USB host
   is mid-transfer the device answers `0x01 BUSY`, which the client retries.
 
-**Wired-only commands.** The device refuses some commands over Wi-Fi and
-BLE with `0x16 VC_ERR_BLOCKED`, and the hub forwards it. Since firmware `908d029`
+**Wired-only commands.** The device refuses some commands over Wi-Fi and BLE
+with `0x16 VC_ERR_BLOCKED`, and the hub forwards it. Since firmware `908d029`
 the registry flags one SET `WIRED_ONLY`: bootloader entry
-(`SYS.ENTER_BOOTLOADER`, 0x0130). Factory reset, every pin assignment, the
-I2S clock pins and modes, MCK, control surface bindings and the Wi-Fi
-enable are allowed. Factory reset leaves the device's radio
-settings alone, so the link survives it. A `RADIO.WIFI_ENABLE` SET of 0
-takes the device off the network, so it may go unanswered. Every USB-only command is refused
-too, which includes `MEAS.RTA_BANDS_ALL` (0x0926), the Wi-Fi network setup,
-the token, `RADIO.RESTART`, the `RADIO.CTRL_CONFIG`, `RADIO.WL_SOURCES`,
-`RADIO.VBAN_NAME`, `RADIO.BT_AAC_CONFIG` and `RADIO.BT_APTX_CONFIG` SETs and the UART and I2C
-transport config SETs. So no wireless client can switch Wi-Fi or BLE control
-on or off. Clients behind a wireless link poll
-`MEAS.RTA_BANDS` (0x0923) per channel, as behind a bridge. The firmware's
-architecture document lists every refused command. A client treats 0x16 as a
-final refusal and may tell the user to connect the board over USB.
+(`SYS.ENTER_BOOTLOADER`, 0x0130). The sound reset, every pin assignment, the
+I2S clock pins and modes, MCK, control surface bindings and the Wi-Fi enable
+are allowed. Neither the sound reset nor a discarded hold (section 7.16)
+touches the device's radio settings, so the link survives both. A
+`RADIO.WIFI_ENABLE` SET of 0 takes the device off the network, so it may go
+unanswered. Every USB-only command is refused too, which includes
+`STORE.ERASE` (0x0231), `MEAS.RTA_BANDS_ALL` (0x0926), the Wi-Fi network
+setup, the token, `RADIO.RESTART`, the `RADIO.CTRL_CONFIG`,
+`RADIO.WL_SOURCES`, `RADIO.VBAN_NAME`, `RADIO.BT_AAC_CONFIG` and
+`RADIO.BT_APTX_CONFIG` SETs and the UART and I2C transport config SETs. So no
+wireless client can switch Wi-Fi or BLE control on or off. Clients behind a
+wireless link poll `MEAS.RTA_BANDS` (0x0923) per channel, as behind a bridge.
+The firmware's architecture document lists every refused command. A client
+treats 0x16 as a final refusal and may tell the user to connect the board over
+USB.
 
 **Bulk.** The device refuses `STORE.ALL_PARAMS` (0x0240) over Wi-Fi with
 0x16 and takes `STORE.ALL_PARAMS_CHUNK` (0x0241) instead, in chunks of up to
@@ -1556,7 +1668,7 @@ recommendation, not yet confirmed.
 
 ### 9.1.3 Bluetooth LE device link
 
-*Added in 1.3. Last updated: 2026-12-21 (firmware `7923963`: BLE control stops while a Wi-Fi audio stream plays). Previously 2026-12-13 (firmware `a379cce`, `e88a93d` and `fc34093`: BLE control).*
+*Added in 1.3. Last updated: 2026-12-24 (bulk size at wire V42). Previously 2026-12-21 (firmware `7923963`: BLE control stops while a Wi-Fi audio stream plays). Previously 2026-12-13 (firmware `a379cce`, `e88a93d` and `fc34093`: BLE control).*
 
 A DSPi with a radio can also be controlled over Bluetooth Low Energy. A
 Console hub may reach such a device that way, as a fourth device link, and
@@ -1640,8 +1752,8 @@ takes about 60 ms, and the device takes one request at a time. That is about
 - **Bulk.** The hub moves the bulk block with `STORE.ALL_PARAMS_CHUNK` in
   256-byte chunks in both directions, under the chunk rules of section
   9.1.2. The device cuts a longer GET chunk to 268 bytes without an error, so
-  the hub advances by the length it received. The 5920-byte V38 block takes
-  about 1.5 s.
+  the hub advances by the length it received. The 5692-byte V42 block takes
+  about 1.4 s.
 - **Resends.** The link layer retransmits, so a message is lost only when
   the device drops it. The firmware recommends a resend after 1 s with the
   same seq. DSPi Console waits 1, 2 and 3 s across three sends, about 6 s
@@ -1654,11 +1766,11 @@ must still tolerate a repeated firmware `seq`. The 3 s HELLO keeps both
 control (10 s lapse) and the connection (30 s idle disconnect). A disconnect
 counts as no answer under section 9.1.2, "Liveness".
 
-**Stopped during a Wi-Fi audio stream.** Firmware built with AirPlay stops
-BLE control while an AirPlay or VBAN stream plays as the selected input, but
-only while Wi-Fi control is on. The device disconnects the central, does not
-advertise and refuses new connections. BLE control returns 5 s after the
-stream's last audio.
+**Stopped during a Wi-Fi audio stream.** Firmware built with AirPlay, which
+the standard RP2350 image is, stops BLE control while an AirPlay or VBAN
+stream plays as the selected input, but only while Wi-Fi control is on. The
+device disconnects the central, does not advertise and refuses new
+connections. BLE control returns 5 s after the stream's last audio.
 
 - The hub sees an ordinary disconnect with reason 0x13, which has other
   causes too. Control is freed, and a command in flight may or may not have
@@ -1748,7 +1860,7 @@ and from either up to USB when USB appears.
 
 - Requires the device's UART control interface enabled over USB once, with
   `notify_enable = 1` and a baud of 1000000 (recommended) or 921600 (the
-  5920-byte V38 bulk read takes about 59 ms at 1 Mbaud, 515 ms at 115200).
+  5692-byte V42 bulk read takes about 57 ms at 1 Mbaud, 494 ms at 115200).
   The firmware refuses the enabling command (the `XPORT.UART_CONFIG` SET,
   0x0B10) on the UART itself with `0x16`, so a bridge cannot do this step.
   The bridge reads `XPORT.STATUS` (0x0B12) and the `XPORT.UART_CONFIG` GET
@@ -1763,14 +1875,14 @@ and from either up to USB when USB appears.
 - Forwards the UART `status` byte verbatim; wraps UART timeouts as `TIMEOUT`.
 - Cannot serve USB-only commands. The device refuses them on the UART with
   `0x16 VC_ERR_BLOCKED`: `MEAS.RTA_BANDS_ALL` (0x0926), so clients behind a
-  bridge poll `MEAS.RTA_BANDS` (0x0923) per channel instead, the chunked
-  bulk commands, the SETs of the transport configuration, and on a board
-  with a radio `RADIO.RESTART`, the token and the SETs of the stored Wi-Fi
-  network, Wi-Fi control, AirPlay and Bluetooth settings. The
-  `RADIO.TELEMETRY` SET is refused too (section 9.1.2). Non-bulk `GET`
-  replies are up to 256 bytes and arrive whole (`SYS.PROTOCOL_INFO` reports
-  the device's limits). A bridge caps every `SET` payload at 64 bytes, except
-  the `STORE.ALL_PARAMS` SET, so a longer `SET` answers `OVERSIZE`.
+  bridge poll `MEAS.RTA_BANDS` (0x0923) per channel instead, `STORE.ERASE`
+  (0x0231), the chunked bulk commands, the SETs of the transport
+  configuration, and on a board with a radio `RADIO.RESTART`, the token and
+  the SETs of the stored Wi-Fi network, Wi-Fi control, AirPlay and Bluetooth
+  settings. The `RADIO.TELEMETRY` SET is refused too (section 9.1.2). Non-bulk
+  `GET` replies are up to 256 bytes and arrive whole (`SYS.PROTOCOL_INFO`
+  reports the device's limits). A bridge caps every `SET` payload at 64 bytes,
+  except the `STORE.ALL_PARAMS` SET, so a longer `SET` answers `OVERSIZE`.
 - Relays type 0x40 UART notification frames as NOTIFY. Because a busy request
   stream starves UART notifications, the bridge must leave idle gaps: a
   minimum of 2 ms between the end of one response and the start of the next
@@ -1809,7 +1921,7 @@ machine-readable files so that no implementation hand-transcribes them:
 | `policy/firmware/dspi_commands.json`, `legacy_map.json` | The firmware's command registry and its old-to-new opcode map, copied from the firmware repository, so CI can check that the policy table names every command. | Tooling and tests. |
 | `fixtures/frames/*.bin` + `frames.json` | Byte-exact CMD, NOTIFY, POLL, FWDATA and RESYNC frames with their decoded meaning. | Codec tests in every language. |
 | `fixtures/messages/*.json` | Valid and invalid control-plane messages with the expected reply or error code. | Control-plane tests. |
-| `fixtures/device/bulk_v32.bin`, `status_wvalue9.bin`, `platform.bin` | Real device captures with the decoded values in the `capture.json` sidecar. `status_wvalue9.bin` is the `MEAS.LEVELS` reply, whose bytes are unchanged from the 1.1.6 status frame it was captured as. | Decoder tests, so Swift, C#, TypeScript and Kotlin all decode the same bytes to the same numbers. |
+| `fixtures/device/bulk_v42.bin`, `levels.bin`, `platform.bin` | Replies captured from a real RP2350 to `STORE.ALL_PARAMS`, `MEAS.LEVELS` and `SYS.PLATFORM`, with the decoded values in the `capture.json` sidecar. The build is one on the way to beta 4 and still reports beta 3. | Decoder tests, so Swift, C#, TypeScript and Kotlin all decode the same bytes to the same numbers. |
 | `conformance/` (planned, not yet in the repository) | A reference client that drives any hub through the checklist in section 12, and a reference hub (Python, on the existing `tools/dspi_test` USB layer) that any client can be tested against. | CI for every implementation. |
 
 An implementation embeds `policy/commands.json` as a resource and records the
@@ -1819,9 +1931,12 @@ direction of one, absent from its embedded table as `config`.
 Each row is an object such as
 `{"id": 1360, "name": "ROUTE.MASTER_VOLUME", "classes": {"get": "read", "set": "control"}}`
 with an optional `note`. `classes` has one entry per direction the command
-has. The table is reviewed by hand: a new firmware command is added with the
-class of the 1.1.6 command it replaces, if any, and otherwise by judgement.
-The 1.2 table, keyed by `code` (the 1.1.6 opcode), is retired.
+has. The table gives both bulk SETs (0x0240 and 0x0241) as `control`, and
+their notes point to the one rule a row cannot hold: with the device flag on
+they are *config* (section 6.3). The table is reviewed by hand: a new firmware
+command is added with the class of the 1.1.6 command it replaces, if any, and
+otherwise by judgement. The 1.2 table, keyed by `code` (the 1.1.6 opcode), is
+retired.
 
 ## 10. Versioning and compatibility rules
 
@@ -1838,12 +1953,27 @@ The 1.2 table, keyed by `code` (the 1.1.6 opcode), is retired.
    consumes (sections 9.1.2 and 9.1.3). Link codes live at 0x80 and above.
 6. Firmware compatibility is otherwise not Link's concern. A client gates
    features on the device's own reports (`SYS.PAGE_LIST`,
-   `SYS.PAGE_COMMANDS`, `SYS.COMMAND_INFO`, `SYS.PLATFORM` and the bulk
-   wire-format version) exactly as it does over USB. The hub passes commands
+   `SYS.PAGE_COMMANDS`, `SYS.COMMAND_INFO` and the bulk wire-format version,
+   with `SYS.PLATFORM` for the chip) exactly as it does over USB. The hub passes commands
    through even when it does not know them. The one exception is the firmware
    generation: a hub reports it in the device object and forwards nothing to
    a legacy device (section 7.4).
-7. The hub's authorization table is the one place where a new firmware
+7. Link needs firmware 1.1.7. The full feature set of this document needs
+   1.1.7 beta 4 or later. Earlier 1.1.7 betas still attach, but their STORE
+   page is below revision 3 and section 7.16 does not describe them. The
+   policy table names the commands of the newest firmware. On an older beta
+   the commands removed since are open to an admin only, with one exception:
+   0x0230, now the *control* command `STORE.RESET_SOUND`, is factory reset
+   there, which also switches the input to USB and can reset the wiring. A
+   client must not send a reused ID (section 13.1) to such a device by its
+   new meaning. An older beta knows no device flag either. It applies the
+   wiring in a bulk SET or a preset when its own output-config mode says so.
+8. A client gates on what the device reports about its commands and never on
+   `fw` and `fw_beta`. A build made between two betas reports the earlier
+   one. The STORE page at revision 3 in `SYS.PAGE_LIST` (0x0111) means the
+   saving rules of section 7.16 apply. `SYS.COMMAND_INFO` (0x0113) answers for
+   one command, and the bulk header gives the wire version.
+9. The hub's authorization table is the one place where a new firmware
    command needs hub attention: an unlisted command ID is treated as *config*
    (admin only) until classified, which fails safe.
 
@@ -1884,7 +2014,7 @@ frame and drops it because `origin` matches its own session.
 
 ```
 01 00 08 00  01 01 20 00  00 00 02 01  07 00     -> handle 1, GET, wIndex 0x0102, wLength 7
-81 00 08 00  00 00 07 00  01 01 17 09 01 07 00  -> RP2350, fw 1.1.7, final (beta 0), 9 outputs
+81 00 08 00  00 00 07 00  01 01 17 08 01 07 00  -> RP2350, fw 1.1.7, final (beta 0), 8 outputs
 ```
 
 ### 11.3 Subscribe to the peak meters at 10 Hz
@@ -1893,13 +2023,13 @@ frame and drops it because `origin` matches its own session.
 
 ```json
 {"t": "poll.subscribe", "id": 3, "handle": 0,
- "polls": [{"slot": 0, "req": 16, "val": 0, "idx": 2306, "len": 41, "hz": 10}]}
+ "polls": [{"slot": 0, "req": 16, "val": 0, "idx": 2306, "len": 39, "hz": 10}]}
 ```
 
 Then, ten times a second:
 
 ```
-03 00 <seq16>  00 00 29 00  <41 bytes of MEAS.LEVELS>
+03 00 <seq16>  00 00 27 00  <39 bytes of MEAS.LEVELS>
 ```
 
 ---
@@ -1917,6 +2047,7 @@ A hub is conformant when it:
 - [ ] tracks analyser watchers per session and swallows `MEAS.RTA_STOP` while another session is watching (section 7.15);
 - [ ] implements poll subscriptions with fan-out and stops polling when unsubscribed;
 - [ ] classifies every command it forwards by command ID and direction, and fails safe on unknown ones;
+- [ ] classes a bulk SET with the device flag on as *config*, whole or in chunks (section 6.3);
 - [ ] keeps handles stable, emits `device.added/removed/changed`;
 - [ ] if it offers Wi-Fi or BLE links, adopts only devices whose token it provisioned over USB or that its user chose in open mode, never reveals the token, keeps one request in flight with same-seq resends, identifies itself with the same stable client ID and its own name on every link, keeps control with HELLO, releases it with BYE, reports `offline_reason` and `holder`, and never sets the take flag without a person's request (sections 9.1.2 and 9.1.3);
 - [ ] lists a device it can reach over several links once, picks the link in the order USB, Wi-Fi, BLE, never fails over from USB, and moves between links in place only by taking control on the new link first (section 9.1.4);
@@ -1933,7 +2064,8 @@ A client is conformant when it:
 - [ ] sends paged commands and polls only to a device with `protocol` major 1, with `wIndex` carrying the page and a non-zero `wLength` on every GET;
 - [ ] retries only the codes section 8.1 names as retryable;
 - [ ] for a device `offline` with `offline_reason` `in_use` or `taken`, shows the holder's name and uses the device through the hub that has it `online` when it can see one;
-- [ ] gates device features on the device's own version and capability reports.
+- [ ] takes the device lock before `STORE.SAVE_HOLD`, repeats the hold while it needs it, and ends it with 0 or 2 (section 7.16);
+- [ ] gates device features on the wire version, page revisions and command reports, not on `fw` or `fw_beta` (section 10).
 
 ---
 
@@ -2088,6 +2220,33 @@ nothing.
   source byte, so a hub relays them without an origin.
 - Firmware built with AirPlay stops BLE control while a Wi-Fi audio stream
   plays and Wi-Fi control is on, from firmware `7923963` (section 9.1.3).
+- The policy table and the registry copy follow firmware `61fb265`
+  (`release/v1.1.7`, on the way to beta 4, not yet tagged). Device settings
+  now save themselves, which the new section 7.16 describes.
+  - Removed: `STORE.OUTPUT_CONFIG_MODE`, `STORE.OUTPUT_CONFIG_SAVE`,
+    `STORE.FACTORY_RESET`, `ROUTE.MASTER_VOLUME_MODE`,
+    `ROUTE.MASTER_VOLUME_SAVE`, `ROUTE.MASTER_VOLUME_SAVED`, `CS.SAVE` and
+    `CS.REVERT`. Four of their numbers have new meanings: 0x0220
+    `STORE.SAVE_POLICY`, 0x0221 `STORE.SAVE_STATE`, 0x0230
+    `STORE.RESET_SOUND` and 0x0551 `ROUTE.STARTUP_VOLUME`.
+  - New *config* SETs: `STORE.PRESET_RECALL` (0x0218), `STORE.SAVE_POLICY`
+    (0x0220), `STORE.SAVE_NOW` (0x0222), `STORE.SAVE_HOLD` (0x0223),
+    `STORE.TEMPORARY` (0x0224), `STORE.ERASE` (0x0231), `OUTPUT.SLOT_COUNT`
+    (0x0416), `OUTPUT.ENABLE` (0x0417), `ROUTE.STARTUP_VOLUME` (0x0551) and
+    `CS.AUTO_TRIGGER` (0x0A5A).
+  - New *control* SETs: `STORE.PRESET_UNDO` (0x0217), `STORE.RESET_SOUND`
+    (0x0230), the tone controls `DYN.TONE_*` (0x0740 to 0x0745),
+    `CS.AUTO_ARM` (0x0A5C) and the channel links `LINK.*` (page 0x0E). Every
+    GET is *read*.
+  - The bulk blob moves to wire V42. V41 laid it out again at 5692 bytes, so
+    `master_volume_db` is at offset 5524 and the header gains a flags word at
+    offset 12.
+- A bulk SET whose device flag is on is *config* (section 6.3). It is the one
+  bit of a command payload a hub reads. It replaces the output-config "with
+  preset" setting, which the firmware no longer has.
+- Source value `AUTOMATION` (12) and the events 0x17 and 0x18 are relayed with
+  `origin` 0 (section 8.3).
+- The device fixtures are a new capture at wire V42 (section 9.3).
 
 ### 13.2 Changes from 1.1
 

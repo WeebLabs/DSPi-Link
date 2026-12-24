@@ -27,7 +27,7 @@
 /* The protocol minimum (Link spec 4); enough for a FWDATA chunk of 16 KB. */
 #define LINK_MAX_FRAME_BYTES 16384
 
-/* The protocol minimum (Link spec 7.2); the 5920-byte V38 bulk blob fits. */
+/* The protocol minimum (Link spec 7.2); the 5692-byte V42 bulk blob fits. */
 #define LINK_MAX_PAYLOAD_BYTES 8192
 
 /* Commands one session may have queued per device (bridge spec 8.1). The
