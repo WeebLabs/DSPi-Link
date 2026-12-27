@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspace @dspi/link && npm run build --workspace @dspi/web",
-    "test": "npm run test --workspace @dspi/link",
+    "test": "npm run test --workspace @dspi/link && npm run test --workspace @dspi/web",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "engines": {

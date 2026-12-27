@@ -88,8 +88,8 @@ static const uint8_t ESP32C3_LED_PINS[] = {0, 1, 3, 4, 5, 6, 7, 8, 10};
 
 const board_table_t BOARD_TABLE_ESP32C3 = {
     .chip_name = "esp32c3",
-    .default_uart_tx_pin = 5,
-    .default_uart_rx_pin = 4,
+    .default_uart_tx_pin = 0,
+    .default_uart_rx_pin = 1,
     .boot_button_pin = 9,
     .uart_tx_pins = PIN_LIST(ESP32C3_UART_PINS),
     .uart_rx_pins = PIN_LIST(ESP32C3_UART_PINS),

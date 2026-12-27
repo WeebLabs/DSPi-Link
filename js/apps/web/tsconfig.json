@@ -11,7 +11,8 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "forceConsistentCasingInFileNames": true,
-    "types": []
+    "types": [],
+    "allowJs": true
   },
   "include": ["src", "vite.config.ts"]
 }

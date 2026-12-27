@@ -38,7 +38,7 @@ says the same in more detail.
 |------|---------|---------|-------------|
 | ESP32 | GPIO 19 | GPIO 18 | GPIO 0 |
 | ESP32-S3 | GPIO 17 | GPIO 18 | GPIO 0 |
-| ESP32-C3 | GPIO 5 | GPIO 4 | GPIO 9 |
+| ESP32-C3 | GPIO 0 | GPIO 1 | GPIO 9 |
 | ESP32-C6 | GPIO 22 | GPIO 23 | GPIO 9 |
 
 TX always goes to RX. Keep the wires short, under 30 cm. Both boards use

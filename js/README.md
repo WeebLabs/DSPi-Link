@@ -108,7 +108,7 @@ every control, and every destructive action red and confirmed.
 |------|------------|
 | `src/main.ts` | The control page: the session, and which screen shows. |
 | `src/storage.ts` | The hub address, this browser's name and one token per hub, in `localStorage`. |
-| `src/device/` | The device screen: `page.ts`, with `volume.ts` and `meters.ts`. |
+| `src/console/` | The console for one DSPi: `page.js` draws it, `live.js` keeps it in step with the device over Link, `wire.js` translates its settings to DSPi commands, `open.ts` opens it. `page.js` also has a simulated device for the demo. |
 | `src/settings/` | The bridge settings screen: `page.ts`, one file per section (`status.ts`, `dspi.ts`, `wifi.ts`, `security.ts`, `bridge.ts`, `maintenance.ts`), `fields.ts` for the shared controls and `state.ts` for the page's state and the checks on what the bridge sends. |
 | `src/setup/` | The setup page a bridge serves on its setup network: `main.ts` and `api.ts`. |
 | `src/dom.ts`, `dialog.ts`, `status.ts`, `problems.ts` | Building elements, the confirmation dialog, status lines, and error messages in words. |

@@ -3,7 +3,7 @@
  * app").
  *
  * Four screens: connect (find a hub and authenticate, Link spec 3.3 and 6),
- * the device list (7.4), one device's volume and meters (device/page.ts), and
+ * the device list (7.4), one device's console (console/open.ts), and
  * for a bridge its settings (settings/page.ts). The page defaults to the
  * origin that served it, which is the common case: a hub serving this bundle
  * from /. This file owns the session and decides which screen shows.
@@ -22,7 +22,7 @@ import {
   webSocketUrl,
 } from "@dspi/link";
 import { append, clear, el } from "./dom.js";
-import { createDevicePage, type DevicePageHandles } from "./device/page.js";
+import { createDevicePage, type DevicePageHandles } from "./console/open.js";
 import { describeProblem } from "./problems.js";
 import { createSettingsPage, type SettingsPageHandles } from "./settings/page.js";
 import {
@@ -34,7 +34,6 @@ import {
   saveHost,
   saveToken,
 } from "./storage.js";
-import "./style.css";
 
 /** States in which a session exists, so Connect would replace it. */
 const SESSION_STATES = new Set([
@@ -134,6 +133,8 @@ let devicePage: DevicePageHandles | null = null;
  * restart from the settings page comes back to them. */
 let settingsOpen = false;
 let settingsPage: SettingsPageHandles | null = null;
+/** The user asked for the device list, so a lone device does not reopen by itself. */
+let listShown = false;
 /** Why the connection went away on purpose, shown on the connect screen. */
 let notice: string | null = null;
 /** The firmware a bridge was told to restart into, until a hello shows
@@ -187,6 +188,10 @@ async function connect(hostField: HTMLInputElement, nameField: HTMLInputElement)
   // when the address is not the one last found.
   const typed = hostField.value.trim() || defaultHost();
   if (typed !== host) await probe(hostField);
+  await openSession();
+}
+
+async function openSession(): Promise<void> {
   const attempt = ++connectAttempt;
   connectError = null;
   notice = null;
@@ -453,11 +458,28 @@ function renderDevice(handle: number): void {
     renderDeviceList();
     return;
   }
-  devicePage = createDevicePage(client, device, () => {
-    selectedHandle = null;
-    render();
-  });
-  app.appendChild(devicePage.root);
+  const links: Array<[string, () => void]> = [];
+  if (canOpenSettings()) {
+    links.push(["Bridge settings", () => {
+      selectedHandle = null;
+      openSettings();
+    }]);
+  }
+  if (client.deviceList.length > 1) links.push(["All devices", showDeviceList]);
+  links.push(["Disconnect", disconnect]);
+  devicePage = createDevicePage(client, device, { app, links, onBack: showDeviceList });
+}
+
+/** With one DSPi there is nothing to choose, so its console opens at once. */
+function openOnlyDevice(): void {
+  const devices = client.deviceList;
+  if (devices.length === 1 && devices[0].state === "online") selectedHandle = devices[0].handle;
+}
+
+function showDeviceList(): void {
+  listShown = true;
+  selectedHandle = null;
+  render();
 }
 
 function closeDevicePage(): void {
@@ -492,6 +514,7 @@ function renderSettings(): void {
     },
     onBack: () => {
       settingsOpen = false;
+      openOnlyDevice();
       render();
     },
     onToken: (token) => {
@@ -522,6 +545,7 @@ function disconnect(): void {
   closeDevicePage();
   closeSettingsPage();
   settingsOpen = false;
+  listShown = false;
   selectedHandle = null;
   client.disconnect();
   render();
@@ -531,7 +555,10 @@ function disconnect(): void {
 // Wiring
 
 client.on("state", ({ state }) => {
-  if (state === "ready") notice = null;
+  if (state === "ready") {
+    notice = null;
+    if (selectedHandle === null && !settingsOpen) openOnlyDevice();
+  }
   render();
 });
 client.on("hubConfig", (config) => {
@@ -542,7 +569,8 @@ client.on("devices", () => {
   // The device page manages itself; the list, and a device that went away
   // while we were looking at it, need redrawing from here.
   if (selectedHandle !== null && !client.device(selectedHandle)) selectedHandle = null;
-  if (selectedHandle === null) render();
+  if (selectedHandle === null && !settingsOpen && !listShown) openOnlyDevice();
+  if (selectedHandle === null || devicePage?.handle !== selectedHandle) render();
 });
 client.on("tokenRejected", ({ hubId }) => forgetToken(hubId));
 client.on("close", (close) => {
@@ -559,4 +587,6 @@ void (async () => {
     infoError = describeProblem(error);
   }
   render();
+  // The page came from this hub, so go straight in; a hub with a PIN then asks for it.
+  if (info && client.state === "idle") await openSession();
 })();

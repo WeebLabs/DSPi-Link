@@ -152,7 +152,7 @@ boot mode, which a DSPi driving them could upset).
 |------|-----------|-----------|-------------|----------------------|
 | ESP32 | GPIO 19 | GPIO 18 | GPIO 0 | 4, 13, 14, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33 |
 | ESP32-S3 | GPIO 17 | GPIO 18 | GPIO 0 | 1, 2, 4 to 18, 21, 38 to 42 |
-| ESP32-C3 | GPIO 5 | GPIO 4 | GPIO 9 | 0, 1, 3, 4, 5, 6, 7, 10 |
+| ESP32-C3 | GPIO 0 | GPIO 1 | GPIO 9 | 0, 1, 3, 4, 5, 6, 7, 10 |
 | ESP32-C6 | GPIO 22 | GPIO 23 | GPIO 9 | 0, 1, 2, 3, 6, 7, 18 to 23 |
 
 Pins left out, and why:
