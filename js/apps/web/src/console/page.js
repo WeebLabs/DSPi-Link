@@ -13,7 +13,7 @@
 const BOARD={name:'RP2354B main board',slots:[36,37,38,39],
   free:[5,6,9,10,16,17,18,19,20,21,22,23,26,27,30],adc:[44,45,46,47]};
 /* A demo board's inputs: DSPi source number, name. A real one lists its own. */
-const INPUTS=[[0,'USB'],[1,'S/PDIF'],[2,'Sendspin']];
+const INPUTS=[[0,'USB'],[1,'S/PDIF'],[2,'I2S']];
 const TYPES={pk:'Peak',ls:'Low shelf',hs:'High shelf',lp:'Low-pass',hp:'High-pass',no:'Notch',ls1:'Low shelf, gentle',hs1:'High shelf, gentle',lp1:'Low-pass, gentle',hp1:'High-pass, gentle',ap:'All-pass',ap1:'All-pass, gentle',lt:'Linkwitz transform'};
 const GAINED=/^(pk|[lh]s1?)$/,HASQ=/^(pk|ls|hs|lp|hp|no|ap|lt)$/;
 const FAM={off:'Off',lr:'Linkwitz-Riley',bw:'Butterworth',be:'Bessel'};
@@ -316,7 +316,7 @@ const LAY={two:['2-way',c=>{set2(c,1,'Woofer',X(),X('lr',4,2200));set2(c,2,'Twee
 const set2=(c,n,name,hp,lp,mono)=>[0,1].forEach(k=>{c[n*2+k]=Object.assign(ch(`${name} ${'LR'[k]}`,k,true,mono),{xo:xoSet(hp,lp)});});
 const off2=(c,n)=>[0,1].forEach(k=>{c[n*2+k]=ch(`Output ${n*2+k-1}`,k,false);});
 function pinmap(){
-  const u=new Map([[4,'S/PDIF input'],[12,'Control link, transmit'],[13,'Control link, receive'],[32,'I2S input, Sendspin'],[34,'I2S bit clock'],[35,'I2S word clock'],...BOARD.slots.map((p,i)=>[p,`DAC outputs ${i*2+1} and ${i*2+2}`])]);
+  const u=new Map([[4,'S/PDIF input'],[12,'Control link, transmit'],[13,'Control link, receive'],[32,'I2S input'],[34,'I2S bit clock'],[35,'I2S word clock'],...BOARD.slots.map((p,i)=>[p,`DAC outputs ${i*2+1} and ${i*2+2}`])]);
   [...BOARD.free,...BOARD.adc].forEach(p=>u.set(p,'Free'));
   S().cs.forEach(c=>c.pins.forEach(p=>u.set(p,c.name||PARTS[c.t][0])));
   return [...u].sort((a,b)=>a[0]-b[0]);

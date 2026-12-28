@@ -6,6 +6,8 @@ function open(data) {
   let saved = null, view = null;
   try {
     saved = check(migrate(data?.s ?? JSON.parse(localStorage.getItem(KEY))));
+    // Demos saved before this input was renamed.
+    saved.sources = saved.sources.map(([n, t]) => [n, t === "Sendspin" ? "I2S" : t]);
     view = data;
   } catch {
     // Nothing saved, or not in a shape this page knows: start with the example.
