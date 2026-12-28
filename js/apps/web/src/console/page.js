@@ -9,16 +9,18 @@
  * 9 actions and 10 events.
  */
 
+import {UNITS,actsFor,irName} from "./controls.js";
+
 /* ---------- 1. Board facts. This is DSPi_MainBoard_ESP32. ---------- */
 const BOARD={name:'RP2354B main board',slots:[36,37,38,39],
-  free:[5,6,9,10,16,17,18,19,20,21,22,23,26,27,30],adc:[44,45,46,47]};
+  free:[5,6,9,10,16,17,18,19,20,21,22,23,26,27,30],adc:[44,45,46,47],
+  wired:{3:'DAC mute',4:'S/PDIF input',12:'control link',13:'control link',32:'I2S input',34:'I2S clock',35:'I2S clock',36:'DAC',37:'DAC',38:'DAC',39:'DAC'}};
 /* A demo board's inputs: DSPi source number, name. A real one lists its own. */
 const INPUTS=[[0,'USB'],[1,'S/PDIF'],[2,'I2S']];
 const TYPES={pk:'Peak',ls:'Low shelf',hs:'High shelf',lp:'Low-pass',hp:'High-pass',no:'Notch',ls1:'Low shelf, gentle',hs1:'High shelf, gentle',lp1:'Low-pass, gentle',hp1:'High-pass, gentle',ap:'All-pass',ap1:'All-pass, gentle',lt:'Linkwitz transform'};
 const GAINED=/^(pk|[lh]s1?)$/,HASQ=/^(pk|ls|hs|lp|hp|no|ap|lt)$/;
 const FAM={off:'Off',lr:'Linkwitz-Riley',bw:'Butterworth',be:'Bessel'};
 const ORD={lr:[2,4,6,8],bw:[1,2,3,4,5,6,7,8],be:[2,4,6,8]};
-const PAIRS=[[16,17],[18,19],[20,21],[22,23],[26,27]];
 const BANDS=10,MAXC=16,MAXM=8,MAXS=8,FS=48000;
 
 /* ---------- 1b. Effects. Ranges and defaults are those of DSPi 1.1.7-beta4 (pages DYN and FX).
@@ -43,21 +45,34 @@ const PARTS={enc:['Rotary encoder',2],btn:['Button',1],sw:['Switch',1],pot:['Pot
 const A={ADJ:0,STEP:1,INC:2,DEC:3,TOG:4,SET:5,FOL:6,TRIG:7,EQ:8,MOM:9,ABOVE:10,LEVEL:11};
 const EVT=['Press','Long press','Double press'];
 const MODELS=['','LCD 16×2','LCD 20×4','OLED 16×2 text','OLED 20×2 text','OLED 20×4 text','SSD1306 128×64','SSD1306 128×32','SH1106 128×64'];
-/* [number, name, group, kind, options]. kind: c continuous, b on/off, e list, t action. r: read-only, o: needs an output. */
-const N=[[0,'Volume','Listening','c',{a:-60,b:0,u:'dB',p:'vol'}],[2,'Mute','Listening','b',{p:'mute'}],[7,'Input','Listening','e',{l:INPUTS.map(i=>i[1])}],[9,'EQ bypass','Listening','b',{}],
+/* DSPi's settings that a control can use: [number, name, group, kind, options]. kind: c continuous, b on/off,
+   e list, t action. a, b, u: range and unit. l: the choices. p: the page's path to it, or k and lim: the path
+   within a channel or its limiter. o: it needs channels, 1 outputs, 2 inputs, 3 both. x: it needs a switched
+   output, 1 any or 2 a dimmable one. r: read-only. d: only a real device has it. On a real device the kinds,
+   ranges and actions come from the device itself (LiveDevice.catalog). */
+const RATES=['44.1 kHz','48 kHz','96 kHz'],DB=(a,b,p)=>({a,b,u:'dB',p}),PC=p=>({a:0,b:100,u:'%',p});
+const N0=[[0,'Volume','Listening','c',DB(-60,0,'vol')],[2,'Mute','Listening','b',{p:'mute'}],[7,'Input','Listening','e',{l:INPUTS.map(i=>i[1])}],[1,'Volume limit','Listening','c',DB(-60,0,'ceil')],[9,'EQ bypass','Listening','b',{}],[10,'LG Sound Sync','Listening','b',{d:1}],
  [6,'Preset','Presets','e',{l:Array.from({length:10},(_,i)=>'Slot '+(i+1))}],[109,'Previous preset','Presets','t',{}],[79,'Save preset','Presets','t',{}],[48,'Undo unsaved changes','Presets','t',{}],
- [17,'Output gain','Outputs','c',{a:-24,b:12,u:'dB',o:1,k:'gain'}],[18,'Output mute','Outputs','b',{o:1,k:'mute'}],
- [111,'Tone','Effects','b',{p:'s.fx.tone.on'}],[112,'Bass','Effects','c',{a:-12,b:12,u:'dB',p:'s.fx.tone.bass'}],[113,'Treble','Effects','c',{a:-12,b:12,u:'dB',p:'s.fx.tone.treble'}],[114,'Tilt','Effects','c',{a:-12,b:12,u:'dB',p:'s.fx.tone.tilt'}],
- [3,'Loudness','Effects','b',{p:'s.fx.loud.on'}],[5,'Volume leveller','Effects','b',{p:'s.fx.lev.on'}],[13,'Leveller amount','Effects','c',{a:0,b:100,u:'%',p:'s.fx.lev.amt'}],
- [57,'Subharmonic synth','Effects','b',{p:'s.fx.sub.on'}],[60,'Subharmonic bass boost','Effects','c',{a:0,b:6,u:'dB',p:'s.fx.sub.boost'}],[41,'Psychoacoustic bass','Effects','b',{p:'s.fx.psy.on'}],[43,'Bass harmonics','Effects','c',{a:-24,b:12,u:'dB',p:'s.fx.psy.harm'}],
- [70,'Tube preamp','Effects','b',{p:'s.fx.tube.on'}],[71,'Tube drive','Effects','c',{a:-30,b:24,u:'dB',p:'s.fx.tube.drive'}],[73,'Tube mix','Effects','c',{a:0,b:100,u:'%',p:'s.fx.tube.mix'}],
- [4,'Crossfeed','Effects','b',{p:'s.fx.cross.on'}],[35,'Upmixer','Effects','b',{p:'s.fx.up.on'}],[38,'Upmixer strength','Effects','c',{a:0,b:100,u:'%',p:'s.fx.up.str'}],
- [52,'Macro','Macros and outputs','e',{}],[68,'On/off output','Macros and outputs','b',{x:1}],[69,'Output brightness','Macros and outputs','c',{a:0,b:100,u:'%',x:2}],
- [8,'Clipping','Status','b',{r:1}],[29,'S/PDIF locked','Status','b',{r:1}],[31,'USB playing','Status','b',{r:1}],[51,'Input level','Status','c',{a:-60,b:0,u:'dB',r:1}],[53,'Processor load','Status','c',{a:0,b:100,u:'%',r:1}]];
-const NB=new Map(N.map(n=>[n[0],n]));
+ [17,'Output gain','Channels','c',{a:-24,b:12,u:'dB',o:1,k:'gain'}],[18,'Output mute','Channels','b',{o:1,k:'mute'}],[19,'Output on','Channels','b',{o:1,k:'on'}],[47,'Output delay','Channels','c',{a:0,b:42,u:'ms',o:1,k:'delay'}],[16,'Input gain','Channels','c',{a:-24,b:12,u:'dB',o:2,k:'gain'}],
+ [74,'Limiter','Channels','b',{o:1,lim:'on'}],[75,'Limiter threshold','Channels','c',{a:-30,b:0,u:'dB',o:1,lim:'thr'}],[76,'Limiter release','Channels','c',{a:10,b:1000,u:'ms',o:1,lim:'rel'}],
+ [111,'Tone','Tone and loudness','b',{p:'s.fx.tone.on'}],[112,'Bass','Tone and loudness','c',DB(-12,12,'s.fx.tone.bass')],[113,'Treble','Tone and loudness','c',DB(-12,12,'s.fx.tone.treble')],[114,'Tilt','Tone and loudness','c',DB(-12,12,'s.fx.tone.tilt')],[115,'Tone style','Tone and loudness','e',{d:1,l:['Standard','Quad 33','Quad 34']}],
+ [3,'Loudness','Tone and loudness','b',{p:'s.fx.loud.on'}],[50,'Loudness amount','Tone and loudness','c',PC('s.fx.loud.amt')],[49,'Loudness reference level','Tone and loudness','c',DB(40,100,'s.fx.loud.ref')],
+ [5,'Volume leveller','Tone and loudness','b',{p:'s.fx.lev.on'}],[13,'Leveller amount','Tone and loudness','c',PC('s.fx.lev.amt')],[14,'Leveller speed','Tone and loudness','e',{p:'s.fx.lev.speed',l:['Slow','Medium','Fast']}],
+ [57,'Subharmonic synth','Bass effects','b',{p:'s.fx.sub.on'}],[60,'Subharmonic bass boost','Bass effects','c',DB(0,6,'s.fx.sub.boost')],[58,'Subharmonics, 24 to 36 Hz','Bass effects','c',DB(-30,12,'s.fx.sub.low')],[59,'Subharmonics, 36 to 56 Hz','Bass effects','c',DB(-30,12,'s.fx.sub.high')],[61,'Subharmonics, 56 to 80 Hz','Bass effects','c',DB(-30,12,'s.fx.sub.top')],[67,'Hear subharmonics only','Bass effects','b',{d:1}],
+ [41,'Psychoacoustic bass','Bass effects','b',{p:'s.fx.psy.on'}],[43,'Bass harmonics','Bass effects','c',DB(-24,12,'s.fx.psy.harm')],[42,'Bass cutoff','Bass effects','c',{a:30,b:300,u:'Hz',p:'s.fx.psy.cut'}],[46,'Original bass','Bass effects','c',DB(-60,0,'s.fx.psy.orig')],
+ [70,'Tube preamp','Other effects','b',{p:'s.fx.tube.on'}],[72,'Tube type','Other effects','e',{p:'s.fx.tube.type',l:['Custom',...TUBES.map(t=>t[0])]}],[71,'Tube drive','Other effects','c',DB(-30,24,'s.fx.tube.drive')],[73,'Tube mix','Other effects','c',PC('s.fx.tube.mix')],
+ [4,'Crossfeed','Other effects','b',{p:'s.fx.cross.on'}],[11,'Crossfeed voicing','Other effects','e',{p:'s.fx.cross.pre',l:['Default','Chu Moy','Meier','Custom']}],
+ [35,'Upmixer','Other effects','b',{p:'s.fx.up.on'}],[38,'Upmixer strength','Other effects','c',PC('s.fx.up.str')],[39,'Upmixer centre width','Other effects','c',PC('s.fx.up.cw')],[40,'Upmixer voice presence','Other effects','c',DB(-12,12,'s.fx.up.pres')],
+ [52,'Macro','Macros, outputs and display','e',{}],[68,'On/off output','Macros, outputs and display','b',{x:1}],[69,'Output brightness','Macros, outputs and display','c',{a:0,b:100,u:'%',x:2}],[110,'Automations','Macros, outputs and display','b',{d:1}],
+ [56,'Value on the display','Macros, outputs and display','e',{d:1,l:[]}],[54,'Display page','Macros, outputs and display','e',{d:1,l:Array.from({length:16},(_,i)=>'Page '+(i+1))}],[55,'Editing on the display','Macros, outputs and display','b',{d:1}],
+ [25,'Test signal','Status and tests','b',{d:1}],[26,'DAC mute test','Status and tests','t',{d:1}],[8,'Clipping','Status and tests','b',{r:1}],[27,'Clipping of a channel','Status and tests','b',{r:1,d:1,o:3}],[28,'Level of a channel','Status and tests','c',{a:-60,b:0,u:'dB',r:1,d:1,o:3}],[51,'Input level','Status and tests','c',{a:-60,b:0,u:'dB',r:1}],[78,'Limiting','Status and tests','c',{a:0,b:30,u:'dB',r:1,d:1,o:1}],
+ [29,'S/PDIF locked','Status and tests','b',{r:1}],[31,'USB playing','Status and tests','b',{r:1}],[30,'Sample rate','Status and tests','e',{r:1,d:1,l:RATES}],[53,'Processor load','Status and tests','c',{a:0,b:100,u:'%',r:1}]];
+/** The settings to ask a device about. */
+export const CATALOG=N0.map(n=>n[0]);
+const NB0=new Map(N0.map(n=>[n[0],n]));
 const BOX=t=>/^(ir|disp|aux|dim)$/.test(t);
 /* What a part may do with a setting, as DSPi allows it. 'step' is a macro step. */
-function acts(t,n){const [,,,k,o]=NB.get(n),w=!o.r;
+function acts0(t,n){const [,,,k,o]=NB0.get(n),w=!o.r;if(o.d)return [];
   if(t==='pot')return k==='c'&&w?[A.ADJ]:[];
   if(t==='enc')return w&&(k==='c'||(k==='e'&&n!==52))?[A.STEP]:[];
   if(t==='sw')return k==='b'&&w?[A.FOL]:[];
@@ -66,7 +81,8 @@ function acts(t,n){const [,,,k,o]=NB.get(n),w=!o.r;
   if(k==='t')return [A.TRIG];if(n===52)return [A.SET];if(k==='b')return t==='step'?[A.SET,A.TOG]:[A.TOG,A.SET,A.MOM];
   return k==='c'?[A.INC,A.DEC,A.SET]:[A.INC,A.DEC,A.SET];}
 const VERB=(a,k)=>({[A.ADJ]:'Follow the knob',[A.STEP]:k==='e'?'Step through':'Turn up and down',[A.INC]:k==='e'?'Next':'Up',[A.DEC]:k==='e'?'Previous':'Down',[A.TOG]:'Switch on or off',[A.SET]:'Set to',[A.FOL]:'Follow the switch',[A.TRIG]:'Do it',[A.EQ]:'Light when',[A.MOM]:'On while held',[A.ABOVE]:'Light above',[A.LEVEL]:'Brightness follows'}[a]);
-const rec0=(t,o)=>Object.assign({t,pins:[],n:t==='pot'||t==='enc'?0:2,a:acts(BOX(t)?'btn':t,t==='pot'||t==='enc'?0:2)[0],ev:0,val:1,step:1,lo:-60,hi:0,tg:0,inv:false,rev:false,acc:t==='enc',name:'',model:6,on:false,lev:50,wait:0},o);
+/** A new control, macro step or remote button. tg: a mask of channels, or the slot of a switched output. */
+export const rec0=(t,o)=>Object.assign({t,pins:[],n:t==='pot'||t==='enc'?0:2,a:acts0(BOX(t)?'btn':t,t==='pot'||t==='enc'?0:2)[0],ev:0,val:1,step:1,lo:-60,hi:0,tg:0,inv:false,rev:false,acc:t==='enc',name:'',model:6,on:false,lev:50,wait:0,wrap:true,rep:false,boot:0,blev:50,max:100},o);
 
 /* ---------- 2. State ---------- */
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -90,21 +106,26 @@ function sound0(){
 function state0(){
   const a=sound0(),flat=sound0();flat.c[0].bands=[];flat.c[1].bands=[];flat.c[0].gain=flat.c[1].gain=0;
   const p=Array(10).fill(null);p[0]={name:'Living room',s:clone(a)};p[1]={name:'No room EQ',s:flat};
-  return {v:4,name:'Living room DSP',vol:-24,mute:false,ceil:0,source:0,sources:INPUTS.map(i=>[...i]),preset:0,s:a,presets:p,
+  return {v:5,name:'Living room DSP',vol:-24,mute:false,ceil:0,source:0,sources:INPUTS.map(i=>[...i]),preset:0,s:a,presets:p,
     lim:Array.from({length:8},()=>({on:false,thr:-1,rel:100})),
-    cs:[rec0('enc',{pins:[20,21]}),rec0('btn',{pins:[18]}),rec0('btn',{pins:[18],ev:1,n:52,a:A.SET,val:0}),rec0('led',{pins:[19]})],
+    cs:[rec0('enc',{pins:[20,21]}),rec0('btn',{pins:[18]}),rec0('btn',{pins:[18],ev:1,n:52,a:A.SET,val:0}),rec0('led',{pins:[19]})].map((c,slot)=>({slot,...c})),
     macros:[{name:'Night mode',steps:[rec0('step',{n:3,a:A.SET,val:1}),rec0('step',{n:5,a:A.SET,val:1}),rec0('step',{n:0,a:A.SET,val:-38,wait:200})]},...Array.from({length:7},()=>({name:'',steps:[]}))],
-    ir:[],pages:[0,7,6]};
+    ir:[],pages:[0,7,6].map(n=>({n})),disp:{mode:1,home:0,dwell:5,bright:80}};
 }
 
 /* Settings saved by the version before: a high-pass and a low-pass per output, one source, limiters and effects per pair. */
 function migrate(o){
-  if(o?.v!==3)return o;
-  for(const s of [o.s,...o.presets.filter(Boolean).map(p=>p.s)]){
-    s.c=s.c.map(({role,src,inv,hp,lp,...c},i)=>i<2?{...c,mix:[],xo:[]}:{...c,xo:xoSet({...hp,high:true,on:true},{...lp,high:false,on:true}),mix:[0,1].map(n=>({on:src==='M'||src==='LR'[n],inv:!!inv,g:src==='M'?-6:0}))});
-    for(const k in FX)if(FX[k].m==='o')s.fx[k].m=s.fx[k].m.flatMap(v=>[v,v]);
+  if(o?.v===3){
+    for(const s of [o.s,...o.presets.filter(Boolean).map(p=>p.s)]){
+      s.c=s.c.map(({role,src,inv,hp,lp,...c},i)=>i<2?{...c,mix:[],xo:[]}:{...c,xo:xoSet({...hp,high:true,on:true},{...lp,high:false,on:true}),mix:[0,1].map(n=>({on:src==='M'||src==='LR'[n],inv:!!inv,g:src==='M'?-6:0}))});
+      for(const k in FX)if(FX[k].m==='o')s.fx[k].m=s.fx[k].m.flatMap(v=>[v,v]);
+    }
+    o={...o,v:4,lim:o.lim.flatMap(l=>[{...l},{...l}])};
   }
-  return {...o,v:4,lim:o.lim.flatMap(l=>[{...l},{...l}])};
+  if(o?.v!==4)return o;
+  // Controls got slots of their own, and name outputs one by one instead of in pairs.
+  const up=c=>rec0(c.t,{...c,tg:NB0.get(c.n)?.[4].o?3<<2*c.tg:c.tg});
+  return {...o,v:5,cs:o.cs.map((c,slot)=>({...up(c),slot})),ir:o.ir.map((c,slot)=>({...up(c),slot})),macros:o.macros.map(m=>({...m,steps:m.steps.map(up)})),pages:o.pages.map(n=>({n})),disp:state0().disp};
 }
 
 /* ---------- 3. Device layer. The page only talks to this object.
@@ -122,6 +143,19 @@ export class SimDevice{
   async presetSave(i,name){const s=this.state;s.presets[i]={name:name||s.presets[i]?.name||'Preset '+(i+1),s:clone(s.s)};s.preset=i;}
   async presetLoad(i){const s=this.state;s.s=clone(s.presets[i].s);s.preset=i;}
   async presetName(i,name){this.state.presets[i].name=name;}
+  /* Controls. Slots stay put, so what points at an output keeps pointing at it. */
+  async loadControls(){}
+  async pinsFor(slot,kinds){const cs=this.state.cs.filter(c=>c.slot!==slot),used=new Set(cs.flatMap(c=>c.pins)),btn=new Set(cs.filter(c=>c.t==='btn').flatMap(c=>c.pins)),left=l=>l.filter(p=>!used.has(p));
+    return Object.fromEntries(kinds.map(k=>{const free=left(k==='pot'?BOARD.adc:BOARD.free);return [k,{free,clock:free,shared:[...btn]}];}));}
+  async saveControl(c){const s=this.state;s.cs=[...s.cs.filter(x=>x.slot!==c.slot),c].sort((a,b)=>a.slot-b.slot);}
+  async removeControls(slots,remotes,macros){const s=this.state;s.ir=s.ir.filter(c=>!remotes.includes(c.slot));for(const [i,m] of macros)s.macros[i]=m;s.cs=s.cs.filter(c=>!slots.includes(c.slot));}
+  async saveMacro(i,m){this.state.macros[i]=m;}
+  async saveRemote(c){const s=this.state;s.ir=[...s.ir.filter(x=>x.slot!==c.slot),c].sort((a,b)=>a.slot-b.slot);}
+  async removeRemote(i){await this.removeControls([],[i],[]);}
+  async saveDisplay(pages,disp){Object.assign(this.state,{pages,disp});}
+  async setAux(c,on){c.on=on;}
+  async setAuxLevel(c,v){c.lev=v;}
+  async learn(stop){await new Promise(r=>setTimeout(r,1500));return stop.aborted?null:{proto:1,code:1+Math.floor(Math.random()*65535)};}
   dispose(){}
   /* Level in dBFS per channel for a pink-noise-like programme. */
   levels(t){
@@ -174,12 +208,13 @@ export function check(o){
   const same=(a,b)=>{if(b===null)return;if(Array.isArray(b)){if(!Array.isArray(a)||(b.length&&typeof b[0]!=='object'&&a.length!==b.length&&typeof b[0]==='boolean'))throw 0;}else if(typeof a!==typeof b||a===null)throw 0;else if(typeof b==='object')for(const k in b)same(a[k],b[k]);else if(typeof b==='number'&&!isFinite(a))throw 0;};
   const d=state0(),snd=s=>{same(s,d.s);if(s.c.length!==10||s.link.length!==5||s.keep.length!==5)throw 0;s.c.forEach((c,i)=>{same(c,d.s.c[2]);if(c.bands.length>BANDS||new Set(c.bands.map(b=>b.i)).size<c.bands.length||c.mix.length!==(i<2?0:2)||c.xo.length!==(i<2?0:4))throw 0;
     c.bands.forEach(b=>{same(b,band('pk',1,1,1));if(!(b.i>=0&&b.i<BANDS)||!TYPES[b.t]||!(b.f>0)||!(b.q>0))throw 0;});c.mix.forEach(m=>same(m,mixTo(0)[0]));c.xo.forEach(x=>{same(x,X());if(!FAM[x.fam]||(x.fam!=='off'&&!ORD[x.fam].includes(x.ord))||!(x.f>0))throw 0;});});};
-  same(o,d);if(o.v!==4||!(o.source>=0)||!o.sources.every(x=>Number.isInteger(x[0])&&typeof x[1]==='string')||o.presets.length!==10||!(o.preset in o.presets))throw 0;
+  same(o,d);if(o.v!==5||!(o.source>=0)||!o.sources.every(x=>Number.isInteger(x[0])&&typeof x[1]==='string')||o.presets.length!==10||!(o.preset in o.presets))throw 0;
   snd(o.s);o.presets.forEach(p=>{if(p){if(typeof p.name!=='string')throw 0;snd(p.s);}});
-  const rc=c=>{same(c,rec0('btn'));if(!NB.has(c.n)||c.ev>2||c.tg<0||c.tg>15||c.model<1||c.model>8)throw 0;if(!BOX(c.t)&&!acts(c.t,c.n).includes(c.a))throw 0;if(NB.get(c.n)[4].o&&c.tg>3)throw 0;};
+  const rc=c=>{same(c,rec0('btn'));const n=NB0.get(c.n);if(!n||n[4].d||c.ev>2||c.tg<0||c.tg>65535||c.model<1||c.model>8)throw 0;if(!BOX(c.t)&&(!acts0(c.t,c.n).includes(c.a)||(n[4].o&&!c.tg)))throw 0;};
   if(o.lim.length!==8||o.macros.length!==MAXM||o.cs.length>MAXC)throw 0;
-  o.cs.forEach(c=>{rc(c);if(!PARTS[c.t]||c.pins.length!==PARTS[c.t][1]||!c.pins.every(Number.isInteger))throw 0;});
-  o.ir.forEach(rc);o.macros.forEach(m=>{if(typeof m.name!=='string'||m.steps.length>MAXS)throw 0;m.steps.forEach(rc);});if(!o.pages.every(n=>NB.has(n)))throw 0;return o;
+  if(new Set(o.cs.map(c=>c.slot)).size<o.cs.length)throw 0;
+  o.cs.forEach(c=>{rc(c);if(!(c.slot>=0&&c.slot<MAXC)||!PARTS[c.t]||c.pins.length!==PARTS[c.t][1]||!c.pins.every(Number.isInteger))throw 0;});
+  o.ir.forEach(rc);o.macros.forEach(m=>{if(typeof m.name!=='string'||m.steps.length>MAXS)throw 0;m.steps.forEach(rc);});if(!o.pages.every(p=>NB0.has(p.n)))throw 0;return o;
 }
 export {migrate,state0};
 
@@ -208,6 +243,14 @@ const $=i=>document.getElementById(i),qa=s=>host.querySelectorAll(s);
    cmp: channels drawn beside it. fx: the open effect. */
 let pg='play',cur=0,sel='',cmp=[],fx='',more=false,undo=[],pend=null,held=false,clip=null;
 const S=()=>dev.state,C=i=>S().s.c[i];
+/* The settings a control can use here, and what it can do with them: the page's own list, or once it has been read the device's. */
+let N=N0.filter(n=>!n[4].d),NB=NB0;
+function catalog(){
+  if(!dev.catalog)return;
+  N=N0.flatMap(([i,name,g,k,o])=>{const d=dev.catalog.get(i);return d&&d.acts&&d.kind===k?[[i,name,g,k,k==='c'?{...o,a:d.lo,b:d.hi,u:UNITS[d.unit],log:[2,3,6].includes(d.unit)}:o]]:[];});
+  NB=new Map(N.map(n=>[n[0],n]));
+}
+const acts=(t,n)=>dev.catalog?actsFor(dev.caps,dev.catalog.get(n),t,n):acts0(t,n);
 const store=()=>opts.onSave?.(S());
 const dirty=()=>dev.dirty;
 /* One undo step per gesture: begin() before the first change, commit() at the end. */
@@ -218,6 +261,11 @@ const act=(fn,msg)=>{begin();fn();commit();draw();if(msg)toast(msg);};
 const job=async(p,msg)=>{try{await p;store();draw();toast(msg);}catch(e){draw();toast(e.message);}};
 let tt;const toast=m=>{$('toast').textContent=m;clearTimeout(tt);tt=setTimeout(()=>$('toast').textContent='',3500);};
 const get=p=>p.startsWith('link.')?S().s.link[p.slice(5)]:p.split('.').reduce((o,k)=>o[k],S());
+/* A change to the controls. On the simulated board it can be undone like any other. */
+const change=async(fn,msg)=>{begin();if(dev.live)toast('Saving\u2026');try{await fn();commit();catalog();draw();toast(msg??'');}catch(e){pend=null;draw();toast(e.message);}};
+/* Reads a real device's controls when their page opens. */
+let reading=null,readErr='';
+const refresh=()=>dev.loadControls().then(()=>{readErr='';catalog();},e=>{readErr=e.message;}).finally(()=>{if(pg==='controls'&&!$('dlg').open&&!typing())draw();});
 /* What stays with each channel of a linked pair. */
 const OWN=/^(name|on|mix)(\.|$)/;
 function put(path,v){
@@ -283,12 +331,14 @@ levels:()=>chans(true).map(i=>{const c=C(i),p=`s.c.${i}`,k=i-2,l=S().lim[k];retu
 fx:()=>`<section class="fxs${fx?' has':''}"><ul class="list">${Object.entries(FX).map(([k,e])=>`<li class="${fx===k?'now':''}">${btn('fx',k,`<b>${e.n}</b><small>${e.d}</small>`,`aria-pressed="${fx===k}"`)}${sw(e.n,`s.fx.${k}.on`,'')}</li>`).join('')}</ul></section>${fx?effect(fx):'<section class="fxd none"><p class="dim">Choose an effect to adjust it.</p></section>'}`,
 outputs:()=>`<section class="wide"><ul class="list outs">${[2,3,4,5,6,7,8,9].map(i=>`<li style="--c:${color(i)}"><i class="tick"></i><small>${where(i)}</small><input type="text" maxlength="24" aria-label="Name of output ${i-1}" value="${esc(C(i).name)}" data-p="s.c.${i}.name">${sw(`${where(i)} on`,`s.c.${i}.on`,'')}</li>`).join('')}</ul></section><section><h2>Input names</h2><ul class="list outs">${[0,1].map(i=>`<li style="--c:${color(i)}"><i class="tick"></i><small>${where(i)}</small><input type="text" maxlength="24" aria-label="Name of input ${i+1}" value="${esc(C(i).name)}" data-p="s.c.${i}.name"></li>`).join('')}</ul></section>
 <section><h2>Start from a speaker layout</h2><p class="dim">Replaces the crossovers, levels, routing and EQ of all outputs. Effects stay. Undo brings them back.</p><div class="row foot">${Object.entries(LAY).map(([k,l])=>btn('lay',k,l[0])).join('')}</div></section>`,
-controls:()=>{const s=S(),ir=s.cs.some(c=>c.t==='ir'),dp=s.cs.some(c=>c.t==='disp'),used=s.macros.map((m,i)=>[m,i]).filter(([m])=>m.name);
-return `<section><div class="row"><div><h2>Controls</h2><p class="dim">${s.cs.length} of ${MAXC} used</p></div><button class="go sp" data-do="addc" ${s.cs.length>=MAXC?'disabled':''}>Add control</button></div></section>
-<section><ul class="list">${s.cs.map((c,i)=>`<li style="flex-wrap:wrap"><div style="min-width:190px"><h3>${/^(led|pwm|aux|dim)$/.test(c.t)?`<i class="on-dot" id="l${i}"></i>`:''}${esc(c.name||PARTS[c.t][0])}</h3><p class="dim">${esc(says(c))}<br>GPIO ${c.pins.join(' and ')}</p></div><span class="row">${tryit(c,i)}<button data-do="editc" data-i="${i}">Edit</button></span></li>`).join('')||'<li><p class="dim">Nothing wired yet.</p></li>'}</ul></section>
-<section><div class="row"><div><h2>Macros</h2><p class="dim">One button, up to ${MAXS} steps</p></div><button class="sp" data-do="addm" ${used.length>=MAXM?'disabled':''}>Add macro</button></div><ul class="list" style="margin-top:8px">${used.map(([m,i])=>`<li style="flex-wrap:wrap"><div style="min-width:190px"><h3>${esc(m.name)}</h3><p class="dim">${m.steps.map(t=>esc(says(t))).join(', then ')||'No steps yet'}</p></div><span class="row"><button data-do="runm" data-i="${i}">Run</button><button data-do="editm" data-i="${i}">Edit</button></span></li>`).join('')}</ul></section>
-${ir?`<section><div class="row"><div><h2>Remote buttons</h2><p class="dim">${s.ir.length} of 16 learned</p></div><button class="sp" data-do="addir" ${s.ir.length>15?'disabled':''}>Learn a button</button></div><ul class="list" style="margin-top:8px">${s.ir.map((c,i)=>`<li><div><h3>${esc(says(c))}</h3><p class="dim">Code ${esc(c.name)}</p></div><button data-do="editir" data-i="${i}">Edit</button></li>`).join('')}</ul></section>`:''}
-${dp?`<section><h2>Display pages</h2><p class="dim" style="margin:4px 0 12px">Shown in this order.</p><ul class="list">${s.pages.map((n,i)=>`<li><div><h3>${NB.get(n)[1]}</h3></div><button data-do="pgup" data-i="${i}" ${i?'':'disabled'} aria-label="Move ${NB.get(n)[1]} up">Up</button><button data-do="pgdel" data-i="${i}">Remove</button></li>`).join('')}</ul>${s.pages.length<16?`<select id="pgadd" aria-label="Add a display page"><option value="">Add a page…</option>${N.filter(n=>!s.pages.includes(n[0])&&n[3]!=='t'&&!n[4].o&&!n[4].x&&n[0]!==52).map(n=>`<option value="${n[0]}">${n[1]}</option>`).join('')}</select>`:''}</section>`:''}
+controls:()=>{const s=S();
+if(dev.live&&!dev.catalog){reading??=refresh();return `<section><p class="dim" role="status">${readErr?esc(readErr):'Reading the controls\u2026'}</p>${readErr?`<div class="row foot">${btn('reread','','Try again')}</div>`:''}</section>`;}
+const ir=s.cs.some(c=>c.t==='ir'),dp=s.cs.some(c=>c.t==='disp'),used=s.macros.map((m,i)=>[m,i]).filter(([m])=>m.name),d=s.disp;
+return `<section><div class="row"><div><h2>Controls</h2><p class="dim">${s.cs.length} of ${MAXC} used</p></div><button class="go sp" data-do="addc" ${s.cs.length>=MAXC?'disabled':''}>Add control</button></div>
+<ul class="list">${s.cs.map(c=>`<li class="wrap"><div><h3>${!dev.live&&/^(led|pwm)$/.test(c.t)||/^(aux|dim)$/.test(c.t)?`<i class="on-dot" id="l${c.slot}"></i>`:''}${esc(partName(c))}</h3><p class="dim">${esc(says(c))}<br>GPIO ${c.pins.join(' and ')}</p>${c.fault?`<p class="bad">Not working: ${esc(c.fault)}</p>`:''}</div><span class="row">${c.t==='dim'?`<input type="range" class="lev" aria-label="Brightness of ${esc(partName(c))}" data-lev="${c.slot}" min="0" max="100" value="${c.lev}" style="--f:${c.lev}%">`:''}${tryit(c)}${btn(c.odd?'delc':'editc',c.slot,c.odd?'Remove':'Edit')}</span></li>`).join('')||'<li><p class="dim">Nothing wired yet. Add a button, knob, light or display that you have connected to a free pin.</p></li>'}</ul></section>
+<section><div class="row"><div><h2>Macros</h2><p class="dim">One button, up to ${MAXS} steps</p></div><button class="sp" data-do="addm" ${used.length>=MAXM?'disabled':''}>Add macro</button></div><ul class="list">${used.map(([m,i])=>`<li class="wrap"><div><h3>${esc(m.name)}</h3><p class="dim">${m.steps.map(t=>esc(says(t))).join(', then ')||'No steps yet'}${m.auto?'<br>Also starts by itself, as set up in another app.':''}</p></div><span class="row">${btn('runm',i,'Run')}${btn('editm',i,'Edit')}</span></li>`).join('')}</ul></section>
+${ir?`<section><div class="row"><div><h2>Remote buttons</h2><p class="dim">${s.ir.length} of 16 learned</p></div><button class="sp" data-do="addir" ${s.ir.length>15?'disabled':''}>Learn a button</button></div><ul class="list">${s.ir.map(c=>`<li><div><h3>${esc(says(c))}</h3><p class="dim">${esc(c.name)}</p></div>${btn(c.odd?'delir':'editir',c.slot,c.odd?'Remove':'Edit')}</li>`).join('')}</ul></section>`:''}
+${dp&&d?`<section><h2>Display</h2><div class="duo">${pick('Shows','',[[0,'One page'],[1,'These pages in turn'],[2,'Every setting in turn']].map(([v,t])=>[v,t,d.mode===v]),'','data-disp="mode"')}${d.mode?`<label class="fld"><span>Seconds each</span><input type="number" inputmode="decimal" min="1" max="600" value="${d.dwell}" data-disp="dwell"></label>`:pick('Page','',s.pages.map((g,i)=>[i,pageName(g),d.home===i]),'','data-disp="home"')}</div><label class="fld"><span>Brightness, %</span><input type="number" inputmode="decimal" min="0" max="100" value="${d.bright}" data-disp="bright"></label><h3>Pages</h3><ul class="list">${s.pages.map((g,i)=>`<li><div>${esc(pageName(g))}</div>${btn('pgup',i,'Up',`${i?'':'disabled'} aria-label="Move ${esc(pageName(g))} up"`)}${btn('pgdel',i,'Remove')}</li>`).join('')}</ul>${s.pages.length<16?`<select id="pgadd" aria-label="Add a display page"><option value="">Add a page\u2026</option>${N.filter(n=>!s.pages.some(g=>g.n===n[0])&&n[3]!=='t'&&!n[4].o&&!n[4].x&&![54,55,56].includes(n[0])).map(n=>`<option value="${n[0]}">${n[1]}</option>`).join('')}</select>`:''}</section>`:''}
 <section><details><summary>Pins</summary><dl class="num">${pinmap().map(([p,u])=>`<dt>GPIO ${p}</dt><dd class="${u==='Free'?'dim':''}">${esc(u)}</dd>`).join('')}</dl></details></section>`;},
 system:()=>`<section><h2>Device</h2><label class="fld"><span>Name</span><input type="text" maxlength="31" value="${esc(S().name)}" data-p="name"></label>${fld('Loudest volume allowed','ceil',-60,0,'dB',1)}${opts.links?.length?`<div class="row foot">${opts.links.map(([t],i)=>btn('ext',i,esc(t))).join('')}</div>`:''}</section>
 <section><h2>Status</h2><dl class="num"><dt>Firmware</dt><dd>${esc(dev.info.audio)}</dd><dt>Connection</dt><dd>${esc(dev.info.link)}</dd><dt>Serial number</dt><dd>${esc(dev.info.serial)}</dd><dt>Processor core 1</dt><dd data-l="0"></dd><dt>Processor core 2</dt><dd data-l="1"></dd></dl></section>
@@ -316,9 +366,10 @@ const LAY={two:['2-way',c=>{set2(c,1,'Woofer',X(),X('lr',4,2200));set2(c,2,'Twee
 const set2=(c,n,name,hp,lp,mono)=>[0,1].forEach(k=>{c[n*2+k]=Object.assign(ch(`${name} ${'LR'[k]}`,k,true,mono),{xo:xoSet(hp,lp)});});
 const off2=(c,n)=>[0,1].forEach(k=>{c[n*2+k]=ch(`Output ${n*2+k-1}`,k,false);});
 function pinmap(){
+  if(dev.live)return [...S().cs.flatMap(c=>c.pins.map(p=>[p,partName(c)])),...(dev.freePins??[]).map(p=>[p,'Free'])].sort((a,b)=>a[0]-b[0]);
   const u=new Map([[4,'S/PDIF input'],[12,'Control link, transmit'],[13,'Control link, receive'],[32,'I2S input'],[34,'I2S bit clock'],[35,'I2S word clock'],...BOARD.slots.map((p,i)=>[p,`DAC outputs ${i*2+1} and ${i*2+2}`])]);
   [...BOARD.free,...BOARD.adc].forEach(p=>u.set(p,'Free'));
-  S().cs.forEach(c=>c.pins.forEach(p=>u.set(p,c.name||PARTS[c.t][0])));
+  S().cs.forEach(c=>c.pins.forEach(p=>u.set(p,partName(c))));
   return [...u].sort((a,b)=>a[0]-b[0]);
 }
 
@@ -365,7 +416,7 @@ function fxplot(v){
 const fillin=e=>{const v=e.type==='range'?at(e):+get(e.dataset.p).toFixed(e.dataset.p.endsWith('.f')&&get(e.dataset.p)>=1000?0:2);if(+e.value!==v||e.value==='')e.value=v;if(e.type==='range')e.style.setProperty('--f',(100*(e.value-e.min)/(e.max-e.min)).toFixed(1)+'%');};
 /* Puts the state into every field on screen, except the one in use. */
 function sync(skip){
-  qa('input[type=range],#main input[type=number],#top input[type=number]').forEach(e=>{if(e===skip||(e===document.activeElement&&e.type==='number'&&skip!==null))return;try{fillin(e);}catch{/* Its band is gone; the next draw removes it. */}});
+  qa('input[type=range][data-p],#main input[type=number][data-p],#top input[type=number][data-p]').forEach(e=>{if(e===skip||(e===document.activeElement&&e.type==='number'&&skip!==null))return;try{fillin(e);}catch{/* Its band is gone; the next draw removes it. */}});
   qa('[data-t]').forEach(e=>{try{e.textContent=FM[e.dataset.f](get(e.dataset.t));}catch{/* As above. */}});plot();
 }
 const live=sync;
@@ -374,35 +425,46 @@ function draw(){
   if(cur>1&&!C(cur).on)cur=0;cmp=cmp.filter(i=>i!==cur&&(i<2||C(i).on));
   if(!dots().some(d=>d.id===sel))sel=dots()[0]?.id??'';
   R=scale();const sx=host.querySelector('[data-sc]')?.scrollLeft||0,link=(k,t)=>btn('go',k,t,pg===k?'aria-current="page"':'');
-  $('nav').innerHTML=`<b class="name">${esc(S().name)}</b>${NAV.map(([g,l])=>`<h3>${g}</h3>${l.filter(p=>p[0]!=='controls'||!dev.live).map(p=>link(p[0],p[1])).join('')}`).join('')}<p class="dim">${esc(dev.info.audio)}</p>`;
-  $('bar').innerHTML=`${more?`<div class="sheet">${NAV.flatMap(g=>g[1]).filter(p=>!BAR.includes(p[0])&&(p[0]!=='controls'||!dev.live)).map(p=>link(p[0],p[1])).join('')}</div>`:''}<div class="tabs">${BAR.map(k=>link(k,ICON[k]+(NAV.flatMap(g=>g[1]).find(p=>p[0]===k)[2]??TITLE(k)))).join('')}${btn('more','',ICON.more+'More',`aria-expanded="${more}" ${BAR.includes(pg)?'':'aria-current="page"'}`)}</div>`;
+  $('nav').innerHTML=`<b class="name">${esc(S().name)}</b>${NAV.map(([g,l])=>`<h3>${g}</h3>${l.map(p=>link(p[0],p[1])).join('')}`).join('')}<p class="dim">${esc(dev.info.audio)}</p>`;
+  $('bar').innerHTML=`${more?`<div class="sheet">${NAV.flatMap(g=>g[1]).filter(p=>!BAR.includes(p[0])).map(p=>link(p[0],p[1])).join('')}</div>`:''}<div class="tabs">${BAR.map(k=>link(k,ICON[k]+(NAV.flatMap(g=>g[1]).find(p=>p[0]===k)[2]??TITLE(k)))).join('')}${btn('more','',ICON.more+'More',`aria-expanded="${more}" ${BAR.includes(pg)?'':'aria-current="page"'}`)}</div>`;
   heads();$('main').className='p-'+pg;$('main').innerHTML=PG[pg]();const sc=host.querySelector('[data-sc]');if(sc)sc.scrollLeft=sx;sync(null);
-  S().cs.forEach((c,i)=>$('l'+i)?.classList.toggle('lit',lit(c)));
+  S().cs.forEach(c=>$('l'+c.slot)?.classList.toggle('lit',lit(c)));
   if(f)host.querySelector(f)?.focus({preventScroll:true});
 }
 
 /* ---------- 8b. What a control says, shows and does ---------- */
-const outn=i=>title(2+i*2).replace(' L+R','');
-const vtxt=(n,v)=>{const [,,,k,o]=NB.get(n);return n===52?(S().macros[v]?.name||'Macro '+(v+1)):k==='b'?(v?'on':'off'):k==='e'?(o.l[v]??v):`${String(v).replace('-','\u2212')} ${o.u}`;};
+const partName=c=>c.name||PARTS[c.t][0],pageName=g=>g.label||NB0.get(g.n)?.[1]||`Setting ${g.n}`;
+const part=slot=>S().cs.find(c=>c.slot===slot);
+/* The channels a target mask can name, as [bit, page channel]: outputs, inputs, or both. */
+const CHANS={1:[0,1,2,3,4,5,6,7].map(b=>[b,b+2]),2:[[0,0],[1,1]],3:[[0,0],[1,1],...[0,1,2,3,4,5,6,7].map(b=>[b+8,b+2])]};
+const picked=(o,tg)=>CHANS[o].filter(([b])=>tg>>b&1).map(([,i])=>i);
+/* Their names, with a linked pair as one. */
+const chtxt=(o,tg)=>{const l=picked(o,tg),t=[...new Set(l.map(i=>l.includes(i^1)&&paired(i)?title(i):C(i).name))];return t.length>3?`${t.length} channels`:t.join(', ');};
+/* The choices of a list setting: [value, name]. */
+const choices=n=>n===7?S().sources:n===6?S().presets.map((p,i)=>[i,p?p.name:`Slot ${i+1}`]):n===52?S().macros.map((m,i)=>[i,m.name]).filter(m=>m[1]):(NB0.get(n)[4].l??[]).map((t,i)=>[i,t]);
+const vtxt=(n,v)=>{const [,,,k,o]=NB.get(n);return k==='b'?(v?'on':'off'):k==='e'?(choices(n).find(c=>c[0]===v)?.[1]??v):`${minus(v)} ${o.u}`;};
 function says(c){
+  if(c.odd||(!BOX(c.t)&&!NB.has(c.n)))return 'Set up in another app, with something this page cannot show';
   if(c.t==='ir')return 'Receives remote buttons';if(c.t==='disp')return MODELS[c.model];
   if(c.t==='aux')return c.on?'On':'Off';if(c.t==='dim')return c.on?`On, ${c.lev} %`:'Off';
   const nn=NB.get(c.n),k=nn[3],a=c.a,w=(c.t==='btn'&&c.ev?EVT[c.ev]+': ':'')+(c.wait?`wait ${c.wait} ms, `:'');
-  const l=nn[4].o?`${outn(c.tg)} ${nn[1].replace('Output ','')}`:nn[4].x?(S().cs[c.tg]?.name||nn[1]):nn[1];
-  if(a===A.TRIG)return w+l;if(c.n===52)return w+(a===A.EQ?'Lit while running ':'Run ')+vtxt(52,c.val);
+  const l=nn[4].o?`${chtxt(nn[4].o,c.tg)}: ${nn[1].replace(/^(Output|Input) | of a channel$/g,'').toLowerCase()}`:nn[4].x?(part(c.tg)?partName(part(c.tg)):nn[1])+(nn[4].x===2?' brightness':''):nn[1];
+  if(a===A.TRIG)return w+(c.n===8?'Clear the clipping warning':l);if(c.n===52)return w+(a===A.EQ?'Lit while running ':'Run ')+vtxt(52,c.val);
   if(a===A.SET)return `${w}${l} ${k==='b'?'':'to '}${vtxt(c.n,c.val)}`;if(a===A.EQ)return `${l} ${k==='b'?'':'is '}${vtxt(c.n,c.val)}`;if(a===A.ABOVE)return `${l} above ${vtxt(c.n,c.val)}`;
   if(a===A.INC||a===A.DEC)return `${w}${l} ${VERB(a,k).toLowerCase()}`;if(a===A.TOG)return `${w}${l} on or off`;if(a===A.MOM)return `${w}${l} while held`;if(a===A.ADJ)return `${l}, ${vtxt(c.n,c.lo)} to ${vtxt(c.n,c.hi)}`;return w+l;
 }
-const tryit=(c,i)=>c.t==='enc'?`<button data-do="turn" data-i="${i}:-1" aria-label="Turn left">−</button><button data-do="turn" data-i="${i}:1" aria-label="Turn right">+</button>`:c.t==='btn'?`<button data-do="press" data-i="${i}">${c.a===A.MOM?'Hold':'Press'}</button>`:c.t==='sw'?`<button data-do="press" data-i="${i}">Flip</button>`:c.t==='aux'||c.t==='dim'?`<button data-do="auxt" data-i="${i}">${c.on?'Off':'On'}</button>`:'';
+const tryit=c=>/^(aux|dim)$/.test(c.t)?btn('auxt',c.slot,c.on?'Turn off':'Turn on'):dev.live?'':c.t==='enc'?`<button data-do="turn" data-i="${c.slot}:-1" aria-label="Turn left">\u2212</button><button data-do="turn" data-i="${c.slot}:1" aria-label="Turn right">+</button>`:c.t==='btn'?btn('press',c.slot,c.a===A.MOM?'Hold':'Press'):c.t==='sw'?btn('press',c.slot,'Flip'):'';
+/* What follows plays the controls on the simulated board; a real DSPi does this itself. */
 let running=-1;
-function val(n,tg){const o=NB.get(n)[4],s=S();
-  if(o.p)return get(o.p);if(o.k)return C(2+tg*2)[o.k];if(o.x)return o.x===1?!!s.cs[tg]?.on:s.cs[tg]?.lev??0;
+function val(n,tg){const o=NB.get(n)[4],s=S(),i=o.o?picked(o.o,tg)[0]??2:0;
+  if(o.p)return get(o.p);if(o.k)return C(i)[o.k];if(o.lim)return s.lim[i-2][o.lim];if(o.x)return o.x===1?!!part(tg)?.on:part(tg)?.lev??0;
   return n===7?s.source:n===6?s.preset:n===9?!s.s.eq:n===52?running:n===29?s.source===1:n===31?s.source===0:n===51?-12:n===53?38:0;}
 let lastp=1;
 function setv(n,tg,v){const o=NB.get(n)[4],k=NB.get(n)[3];
   if(k==='b')v=!!v;if(k==='c')v=+Math.max(o.a,Math.min(o.b,v)).toFixed(2);
-  if(o.p)put(o.p,v);else if(o.k){put(`s.c.${2+tg*2}.${o.k}`,v);if(!S().s.link[tg+1])put(`s.c.${3+tg*2}.${o.k}`,v);}
-  else if(o.x){if(S().cs[tg])put(`cs.${tg}.${o.x===1?'on':'lev'}`,v);}
+  if(o.p)put(o.p,v);else if(o.k)picked(o.o,tg).forEach(i=>put(`s.c.${i}.${o.k}`,v));
+  else if(o.lim)picked(o.o,tg).forEach(i=>put(`lim.${i-2}.${o.lim}`,v));
+  else if(o.x){if(part(tg))part(tg)[o.x===1?'on':'lev']=v;}
   else if(n===7)put('source',v);else if(n===9)put('s.eq',!v);
   else if(n===6&&S().presets[v]){if(v!==S().preset)lastp=S().preset;put('s',clone(S().presets[v].s));put('preset',v);}}
 /* Does what a control would do, on the simulated board. dir: an encoder's direction. */
@@ -412,8 +474,8 @@ function fire(c,dir=1){
   if(a===A.TRIG){if(n===79)DO.save();else if(n===48){const p=S().presets[S().preset];if(p)put('s',clone(p.s));}else if(n===109)setv(6,0,lastp);return;}
   if(a===A.TOG||a===A.FOL||a===A.MOM)return setv(n,tg,!v);if(a===A.SET)return setv(n,tg,c.val);
   const d=(a===A.DEC?-1:a===A.INC?1:dir)*(c.rev?-1:1);
-  if(k==='c')return setv(n,tg,v+d*c.step);
-  const z=o.l.length;let x=v;for(let i=0;i<z;i++){x=(x+d+z)%z;if(n!==6||S().presets[x])break;}setv(n,tg,x);
+  if(k==='c')return setv(n,tg,v+d*(c.step||(o.u==='%'?5:1)));
+  const z=choices(n).length;let x=v;for(let i=0;i<z;i++){x=(x+d+z)%z;if(n!==6||S().presets[x])break;}setv(n,tg,x);
 }
 async function run(i){const m=S().macros[i];if(!m||running>=0)return;running=i;
   for(const t of m.steps){if(t.wait)await new Promise(q=>setTimeout(q,t.wait));begin();fire(t);commit();}
@@ -425,7 +487,7 @@ const mine=()=>{const n=+sel.slice(1);return sel[0]==='x'?`xo.${n}`:`bands.${C(c
 const setBands=l=>put(`s.c.${cur}.bands`,l.sort((a,b)=>a.i-b.i));
 function addBand(f,g){const c=C(cur),n=Array.from({length:BANDS},(_,i)=>i).find(i=>!c.bands.some(b=>b.i===i));if(n==null)return toast('All ten bands are in use');sel='b'+n;act(()=>setBands([...clone(c.bands),band('pk',f,g,1,n)]));}
 const DO={
-  go:k=>{pg=k;more=false;draw();$('main').scrollTop=0;},more:()=>{more=!more;draw();},
+  go:k=>{pg=k;more=false;draw();$('main').scrollTop=0;if(k==='controls'&&dev.live&&dev.catalog)refresh();},more:()=>{more=!more;draw();},
   undo:()=>{if(undo.length){dev.restore(...undo.pop());pend=null;store();draw();toast('Undone');}},
   tog:p=>act(()=>put(p,!get(p))),put:x=>{const [p,v]=x.split(':');act(()=>put(p,/^(true|false)$/.test(v)?v==='true':+v));},
   ch:i=>{cur=+i;sel='';draw();const b=host.querySelector('.chan [aria-pressed=true]').parentNode,s=b.parentNode;s.scrollLeft=b.offsetLeft-s.offsetLeft-60;},cmp:i=>{i=+i;cmp=cmp.includes(i)?cmp.filter(j=>j!==i):[...cmp,i];draw();},pick:k=>{sel=k;draw();},
@@ -442,12 +504,11 @@ const DO={
   direct:()=>act(()=>{for(let k=2;k<10;k++)put(`s.c.${k}.mix`,mixTo(k&1));},'Odd outputs play left, even outputs right'),unroute:()=>act(()=>{for(let k=2;k<10;k++)put(`s.c.${k}.mix`,C(k).mix.map(m=>({...m,on:false})));},'Nothing is routed'),
   ext:i=>opts.links[i][1](),
   lay:k=>act(()=>{const s=clone(S().s);LAY[k][1](s.c);s.link=s.link.map((l,i)=>i?true:l);dev.set('s',s);cur=0;cmp=[];},`${LAY[k][0]} layout set. Check it at low volume.`),
-  addc:()=>ctl(-1),editc:i=>ctl(+i),
-  press:i=>act(()=>fire(S().cs[i])),turn:x=>{const [i,d]=x.split(':');act(()=>fire(S().cs[i],+d));},auxt:i=>act(()=>put(`cs.${i}.on`,!S().cs[i].on)),
-  runm:i=>run(+i),addm:()=>mac(S().macros.findIndex(m=>!m.name)),editm:i=>mac(+i),
-  addir:()=>{toast('Press the button on your remote… (simulated)');setTimeout(()=>{const code='NEC 0x'+Math.floor(Math.random()*65536).toString(16).toUpperCase().padStart(4,'0');form(rec0('btn',{name:code}),'ir',`Remote button ${code}`,d=>act(()=>put('ir',[...S().ir,d])));},1200);},
-  editir:i=>form(clone(S().ir[i]),'ir','Remote button '+esc(S().ir[i].name),d=>act(()=>put('ir.'+i,d)),()=>act(()=>put('ir',S().ir.filter((_,j)=>j!=i)))),
-  pgup:i=>act(()=>{const p=[...S().pages];[p[i-1],p[i]]=[p[i],p[i-1]];put('pages',p);}),pgdel:i=>act(()=>put('pages',S().pages.filter((_,j)=>j!=i))),
+  reread:()=>{readErr='';reading=refresh();draw();},addc:()=>ctl(-1),editc:i=>ctl(+i),delc:i=>dropPart(+i),
+  press:i=>act(()=>fire(part(+i))),turn:x=>{const [i,d]=x.split(':');act(()=>fire(part(+i),+d));},auxt:i=>change(()=>dev.setAux(part(+i),!part(+i).on)),
+  runm:i=>dev.live?job(dev.runMacro(+i),`${S().macros[i].name} started`):run(+i),addm:()=>mac(S().macros.findIndex(m=>!m.name)),editm:i=>mac(+i),
+  addir:()=>learn(),editir:i=>{const c=S().ir.find(c=>c.slot===+i);form(clone(c),'ir',`Remote button, ${esc(c.name)}`,d=>change(()=>dev.saveRemote(d),'Saved'),()=>change(()=>dev.removeRemote(+i),'Removed'));},delir:i=>change(()=>dev.removeRemote(+i),'Removed'),
+  pgup:i=>{const l=[...S().pages];[l[i-1],l[i]]=[l[i],l[i-1]];setPages(l);},pgdel:i=>setPages(S().pages.filter((_,j)=>j!=i)),
   cpy:()=>{navigator.clipboard.writeText($('bak').value).then(()=>toast('Copied'),()=>{$('bak').select();toast('Select the text and copy it');});},
   rest:()=>{let o;try{o=check(migrate(JSON.parse($('bak').value)));}catch{return toast('That text is not a settings backup');}act(()=>dev.replace(o),'Settings restored');},
   reset:()=>act(()=>dev.replace(state0()),'Demo settings are back')
@@ -457,86 +518,115 @@ function ask(html,ok,fn,extra=''){
   $('dno').onclick=()=>d.close();d.querySelector('form').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);d.close();fn(f);};d.showModal();
 }
 /* One editor for a wired part, a macro step and a remote button. */
-function form(d,mode,head,ok,del,i=-1){
-  const all=S().cs.filter((_,j)=>j!==i),dl=$('dlg'),t0=()=>mode==='part'?d.t:mode==='step'?'step':'btn';
-  const freeP=()=>{const pool=d.t==='pot'?BOARD.adc:BOARD.free;return pool.filter(p=>{const u=all.filter(c=>c.pins.includes(p));return !u.length||(d.t==='btn'&&u.every(c=>c.t==='btn'&&c.ev!==d.ev));});};
-  const auxs=x=>S().cs.map((c,j)=>[j,c]).filter(([,c])=>c.t==='dim'||(x===1&&c.t==='aux')).map(([j,c])=>[j,c.name||`${PARTS[c.t][0]}, GPIO ${c.pins[0]}`]);
+function form(d,mode,head,ok,del,PINS={}){
+  const fresh=d.fresh;delete d.fresh;
+  const all=S().cs.filter(c=>mode!=='part'||c.slot!==d.slot),dl=$('dlg'),t0=()=>mode==='part'?d.t:mode==='step'?'step':'btn';
+  /* Pins this board has already wired to something come last, with a note. */
+  const spare=l=>[...l].sort((a,b)=>!!BOARD.wired[a]-!!BOARD.wired[b]||a-b),pinTxt=p=>p+(BOARD.wired[p]?` (${BOARD.wired[p]})`:'');
+  const freeP=()=>{const p=PINS[d.t]??{free:[],shared:[]};return d.t==='btn'?[...p.free,...p.shared.filter(x=>all.every(c=>!c.pins.includes(x)||c.ev!==d.ev))]:p.free;};
+  /* A display's bus takes an even pin for data and the next one for the clock. */
+  const buses=()=>(PINS.disp?.free??[]).filter(p=>p%2===0&&PINS.disp.clock.includes(p+1)).map(p=>[p,p+1]).sort((a,b)=>!!(BOARD.wired[a[0]]||BOARD.wired[a[1]])-!!(BOARD.wired[b[0]]||BOARD.wired[b[1]]));
+  const auxs=x=>all.filter(c=>c.t==='dim'||(x===1&&c.t==='aux')).map(c=>[c.slot,`${partName(c)}, GPIO ${c.pins[0]}`]);
   const sel=(l,k,o)=>`<label>${l}<select id="d-${k}" data-d="${k}">${o.map(([v,x])=>`<option value="${v}"${String(d[k])===String(v)?' selected':''}>${esc(x)}</option>`).join('')}</select></label>`;
   const inp=(l,k,a,b,u)=>`<label>${l}${u?`, ${u}`:''}<input type="number" step="any" inputmode="decimal" id="d-${k}" data-d="${k}" min="${a}" max="${b}" value="${d[k]}"></label>`;
   const chk=(l,k)=>`<label class="sw"><input type="checkbox" id="d-${k}" data-d="${k}" ${d[k]?'checked':''}>${l}</label>`;
-  const nouns=()=>N.filter(n=>acts(t0(),n[0]).length&&(!n[4].x||auxs(n[4].x).length)&&(n[0]!==52||S().macros.some(m=>m.name)));
+  const nouns=()=>N.filter(n=>acts(t0(),n[0]).length&&(!n[4].x||auxs(n[4].x).length)&&(n[0]!==52||S().macros.some(m=>m.name))&&(![54,55,56].includes(n[0])||S().cs.some(c=>c.t==='disp')));
+  const first=o=>{const l=CHANS[o].filter(([,i])=>i<2||C(i).on),[b,i]=l[0]??[0,2];return S().s.link[i>>1]?3<<(b&~1):1<<b;};
   function fix(k){
+    if(k==='t')d.acc=d.t==='enc';
     if(BOX(d.t)&&mode==='part')return pins();
     if(!nouns().some(n=>n[0]===d.n)){d.n=nouns()[0][0];k='n';}
     const [,,,kd,o]=NB.get(d.n),as=acts(t0(),d.n);if(!as.includes(d.a)){d.a=as[0];k=k||'a';}
-    if(k==='n'||k==='t'){d.lo=o.a??0;d.hi=o.b??0;d.step=o.u==='%'?5:1;d.val=kd==='c'?(o.a<0?Math.max(o.a,-20):50):kd==='b'?1:d.n===52?S().macros.findIndex(m=>m.name):0;d.tg=o.x?auxs(o.x)[0][0]:0;}
+    if(k==='n'||k==='t'){d.lo=o.a??0;d.hi=o.b??0;d.step=0;d.val=kd==='c'?(o.a<0?Math.max(o.a,Math.min(o.b,o.b>0?0:-20)):Math.round((o.a+o.b)/2)):kd==='b'?1:choices(d.n)[0]?.[0]??0;d.tg=o.x?auxs(o.x)[0][0]:o.o?first(o.o):0;}
     if(mode==='part')pins();
   }
-  function pins(){const n=PARTS[d.t][1],f=freeP();
-    if(d.t==='disp'){const q=PAIRS.filter(p=>p.every(x=>f.includes(x)));if(!q.some(p=>p[0]===d.pins[0]&&p[1]===d.pins[1]))d.pins=q[0]?[...q[0]]:[];return;}
+  function pins(){const n=PARTS[d.t][1],f=spare(freeP());
+    if(d.t==='disp'){const q=buses();if(!q.some(p=>p[0]===d.pins[0]&&p[1]===d.pins[1]))d.pins=q[0]?[...q[0]]:[];return;}
     d.pins=d.pins.slice(0,n).map(p=>f.includes(p)?p:null);for(let j=0;j<n;j++)if(d.pins[j]==null)d.pins[j]=f.find(p=>!d.pins.includes(p));if(d.pins.some(p=>p==null))d.pins=[];}
   function body(){
     let h='';const box=mode==='part'&&BOX(d.t);
-    if(mode==='part'){h+=sel('Part','t',Object.entries(PARTS).filter(([k])=>!/ir|disp/.test(k)||!all.some(c=>c.t===k)).map(([k,v])=>[k,v[0]]));if(d.t==='btn')h+=sel('When','ev',EVT.map((e,j)=>[j,e]));}
+    if(mode==='part'){h+=sel('Part','t',Object.entries(PARTS).filter(([k])=>(!/ir|disp/.test(k)||!all.some(c=>c.t===k))&&(k===d.t||(k==='disp'?buses().length:PINS[k]?.free.length||(k==='btn'&&PINS.btn?.shared.length)))).map(([k,v])=>[k,v[0]]));if(d.t==='btn')h+=sel('When','ev',EVT.map((e,j)=>[j,e]));}
     if(!box){const [,,,kd,o]=NB.get(d.n),as=acts(t0(),d.n),g=[...new Set(nouns().map(n=>n[2]))];
       h+=`<label>${/led|pwm/.test(d.t)&&mode==='part'?'Shows':'Controls'}<select id="d-n" data-d="n">${g.map(q=>`<optgroup label="${q}">${nouns().filter(n=>n[2]===q).map(n=>`<option value="${n[0]}"${n[0]===d.n?' selected':''}>${n[1]}</option>`).join('')}</optgroup>`).join('')}</select></label>`;
-      if(o.o)h+=sel('Output','tg',[0,1,2,3].map(j=>[j,outn(j)]));if(o.x)h+=sel('Which one','tg',auxs(o.x));
+      if(o.o)h+=`<fieldset><legend>${o.o===1?'Outputs':o.o===2?'Inputs':'Channels'}</legend>${CHANS[o.o].map(([b,i])=>`<label class="chk"><input type="checkbox" id="d-b${b}" data-d="tg" data-b="${b}" ${d.tg>>b&1?'checked':''}>${esc(C(i).name)}</label>`).join('')}</fieldset>`;if(o.x)h+=sel('Which one','tg',auxs(o.x));
       if(as.length>1)h+=sel('Action','a',as.map(a=>[a,VERB(a,kd)]));
-      if([A.SET,A.EQ,A.ABOVE].includes(d.a))h+=kd==='c'?inp(d.a===A.ABOVE?'Light above':'Value','val',o.a,o.b,o.u):sel(d.n===52?'Which macro':d.a===A.EQ?'Light when it is':'Set to','val',kd==='b'?[[1,'On'],[0,'Off']]:d.n===52?S().macros.map((m,j)=>[j,m.name]).filter(m=>m[1]):o.l.map((l,j)=>[j,l]));
-      if([A.STEP,A.INC,A.DEC].includes(d.a)&&kd==='c')h+=inp('Each step','step',.1,20,o.u);
-      if(d.a===A.ADJ)h+=inp('Lowest','lo',o.a,o.b,o.u)+inp('Highest','hi',o.a,o.b,o.u);
+      if([A.SET,A.EQ,A.ABOVE].includes(d.a))h+=kd==='c'?inp(d.a===A.ABOVE?'Light above':'Value','val',o.a,o.b,o.u):sel(d.n===52?'Which macro':d.a===A.EQ?'Light when it is':'Set to','val',kd==='b'?[[1,'On'],[0,'Off']]:choices(d.n));
+      if([A.STEP,A.INC,A.DEC].includes(d.a)){if(kd==='c')h+=inp('Each step (0 for the usual)','step',0,o.log?4:40,o.log?'octaves':o.u);if(kd==='c'&&d.a!==A.STEP&&mode!=='step'&&!d.ev)h+=chk('Keep going while held','rep');if(kd==='e'&&d.n!==56)h+=chk('Start again after the last one','wrap');}
+      if(d.a===A.ADJ||d.a===A.LEVEL)h+=inp('Lowest','lo',o.a,o.b,o.u)+inp('Highest','hi',o.a,o.b,o.u);
       if(mode==='step')h+=inp('Wait before this step','wait',0,60000,'ms');}
     if(mode==='part'){
-      const f=freeP();
-      if(d.t==='disp')h+=sel('Model','model',MODELS.slice(1).map((m,j)=>[j+1,m]))+`<label>Pins, SDA and SCL<select id="d-pp" data-d="pp">${PAIRS.filter(p=>p.every(x=>f.includes(x))).map(p=>`<option${p[0]===d.pins[0]?' selected':''}>${p.join('/')}</option>`).join('')}</select></label>`;
-      else h+=d.pins.map((v,j)=>`<label>${d.pins.length>1?'Pin '+'AB'[j]:'Pin'}<select id="d-p${j}" data-d="p${j}">${f.map(p=>`<option${p===v?' selected':''}>${p}</option>`).join('')}</select></label>`).join('');
+      const f=spare(freeP());
+      if(d.t==='disp')h+=sel('Model','model',MODELS.slice(1).map((m,j)=>[j+1,m]))+`<label>Pins, SDA and SCL<select id="d-pp" data-d="pp">${buses().map(p=>`<option${p[0]===d.pins[0]?' selected':''}>${p.join('/')}</option>`).join('')}</select></label>`;
+      else h+=d.pins.map((v,j)=>`<label>${d.pins.length>1?'Pin '+'AB'[j]:'Pin'}<select id="d-p${j}" data-d="p${j}">${f.map(p=>`<option value="${p}"${p===v?' selected':''}>${pinTxt(p)}</option>`).join('')}</select></label>`).join('');
       if(!d.pins.length)h+='<p class="warn">No free pins for this part.</p>';
-      if(d.t==='dim')h+=inp('Brightness','lev',0,100,'%');
+      if(/^(aux|dim)$/.test(d.t)){h+=sel('After power-on','boot',[[0,'Off'],[1,'On'],[2,'As it was last']]);if(d.t==='dim'&&d.boot<2)h+=inp('Brightness after power-on','blev',0,100,'%');}
+      if(/^(dim|pwm)$/.test(d.t))h+=inp('Brightest','max',1,100,'%');
       if(/enc|pot/.test(d.t))h+=chk('Reverse direction','rev');if(d.t==='enc')h+=chk('Faster when spun quickly','acc');
       if(/btn|sw|led|pwm|aux|dim/.test(d.t))h+=chk(/btn|sw/.test(d.t)?'Wired to 3.3 V, not ground':'Active low','inv');
       h+=`<label>Name, optional<input type="text" id="d-name" data-d="name" maxlength="31" value="${esc(d.name)}"></label>`;}
     return h;}
-  fix(i<0&&mode==='part'?'t':'');
-  dl.innerHTML=`<form method="dialog"><h2>${head}</h2><div id="fb" style="display:grid;gap:14px">${body()}</div><p id="fe" role="alert" style="color:var(--accink)"></p><div class="row"><button type="button" id="dno">Cancel</button>${del?'<button type="button" id="ddel">Remove</button>':''}<button class="go sp" id="dok">Done</button></div></form>`;
-  const read=e=>{const k=e.dataset.d;if(k==='pp')d.pins=e.value.split('/').map(Number);else if(/^p\d$/.test(k))d.pins[+k[1]]=+e.value;else d[k]=e.type==='checkbox'?e.checked:k==='t'||k==='name'?e.value:+e.value;return k;};
+  fix(fresh&&mode==='part'?'t':'');
+  dl.innerHTML=`<form method="dialog"><h2>${head}</h2><div id="fb" style="display:grid;gap:14px">${body()}</div><p id="fe" role="alert" class="bad"></p><div class="row"><button type="button" id="dno">Cancel</button>${del?'<button type="button" id="ddel">Remove</button>':''}<button class="go sp" id="dok">Done</button></div></form>`;
+  const read=e=>{const k=e.dataset.d;if(k==='pp')d.pins=e.value.split('/').map(Number);else if(/^p\d$/.test(k))d.pins[+k[1]]=+e.value;else if(k==='tg'&&e.dataset.b)d.tg=e.checked?d.tg|1<<e.dataset.b:d.tg&~(1<<e.dataset.b);else if(e.type==='number'){const v=Math.max(+e.min,Math.min(+e.max,+e.value||0));d[k]=v;}else d[k]=e.type==='checkbox'?e.checked:k==='t'||k==='name'?e.value:+e.value;return k;};
   $('fb').onchange=e=>{const k=read(e.target);if(k==='name')return;fix(k);const id=e.target.id;$('fb').innerHTML=body();$(id)?.focus();};
   $('dno').onclick=()=>dl.close();if(del)$('ddel').onclick=()=>{dl.close();del();};
   dl.querySelector('form').onsubmit=e=>{e.preventDefault();dl.querySelectorAll('input[data-d]').forEach(read);
-    const er=mode==='part'&&!d.pins.length?'There is no free pin for this part.':new Set(d.pins).size<d.pins.length?'Pick two different pins.':d.a===A.ADJ&&d.lo>=d.hi?'Lowest must be below highest.':'';if(er){$('fe').textContent=er;return;}
+    const er=mode==='part'&&!d.pins.length?'There is no free pin for this part.':new Set(d.pins).size<d.pins.length?'Pick two different pins.':(d.a===A.ADJ||d.a===A.LEVEL)&&!BOX(d.t)&&d.lo>=d.hi?'Lowest must be below highest.':!BOX(d.t)&&NB.get(d.n)[4].o&&!d.tg?'Choose at least one channel.':'';if(er){$('fe').textContent=er;return;}
     d.name=d.name.trim();dl.close();ok(d);};
   if(!dl.open)dl.showModal();
 }
-function ctl(i){const cur=S().cs[i];form(cur?clone(cur):rec0('btn'),'part',cur?'Edit control':'Add control',d=>act(()=>put('cs',cur?S().cs.map((c,j)=>j===i?d:c):[...S().cs,d])),cur?()=>act(()=>drop(i),'Control removed'):null,i);}
-/* Removing a part moves the later ones up, so anything that points at an output follows it. */
-function drop(i){const fixr=c=>{if(!NB.get(c.n)[4].x||BOX(c.t))return c;if(c.tg===i)return null;return c.tg>i?{...c,tg:c.tg-1}:c;};const f=l=>l.map(fixr).filter(Boolean);
-  const cs=S().cs.filter((_,j)=>j!==i);put('cs',f(cs));put('ir',f(S().ir));put('macros',S().macros.map(m=>({...m,steps:f(m.steps)})));}
+async function ctl(i){
+  const cur=part(i),used=new Set(S().cs.map(c=>c.slot)),slot=cur?i:Array.from({length:MAXC},(_,k)=>k).find(k=>!used.has(k));let pins;
+  try{pins=await dev.pinsFor(slot,Object.keys(PARTS));}catch(e){return toast(e.message);}
+  form(cur?clone(cur):rec0('btn',{slot,fresh:true}),'part',cur?'Edit control':'Add control',d=>change(()=>dev.saveControl(d),cur?'Saved':'Added'),cur?()=>dropPart(i):null,pins);
+}
+/* Removing an output also removes what switches it. */
+function dropPart(i){
+  const uses=c=>!c.odd&&!BOX(c.t)&&NB.get(c.n)?.[4].x&&c.tg===i;
+  return change(()=>dev.removeControls([...S().cs.filter(c=>c.slot!==i&&uses(c)).map(c=>c.slot),i],S().ir.filter(uses).map(c=>c.slot),S().macros.map((m,k)=>[k,m]).filter(([,m])=>m.steps.some(uses)).map(([k,m])=>[k,{...m,steps:m.steps.filter(t=>!uses(t))}])),'Control removed');
+}
+function setPages(l){const d=S().disp,home=l.indexOf(S().pages[d.home]);return change(()=>dev.saveDisplay(l,{...d,home:Math.max(0,home)}));}
+/* Waits for a press on the remote, then asks what it should do. */
+async function learn(){
+  const stop=new AbortController(),d=$('dlg');
+  d.innerHTML='<form method="dialog"><h2>Learn a button</h2><p role="status">Point the remote at the receiver and press the button once.</p><div class="row"><button id="dno">Cancel</button></div></form>';
+  d.onclose=()=>stop.abort();d.showModal();
+  let got,why='No button was received. Try again closer to the receiver.';try{got=await dev.learn(stop.signal);}catch(e){why=e.message;}
+  d.onclose=null;const off=stop.signal.aborted;if(d.open)d.close();if(off&&!got)return;if(!got)return toast(why);
+  const old=S().ir.find(c=>c.proto===got.proto&&c.code===got.code);if(old)return DO.editir(old.slot);
+  const used=new Set(S().ir.map(c=>c.slot)),slot=Array.from({length:16},(_,k)=>k).find(k=>!used.has(k)),name=irName(got.proto,got.code);
+  form(rec0('btn',{slot,...got,name}),'ir',`Remote button, ${name}`,c=>change(()=>dev.saveRemote(c),'Saved'));
+}
 /* The macro editor keeps a draft, so Cancel leaves the macro alone. */
 function mac(i,m=clone(S().macros[i]),isNew=!S().macros[i].name){
   const d=$('dlg'),back=x=>mac(i,x,isNew);
-  d.innerHTML=`<form method="dialog"><h2>${isNew?'Add':'Edit'} macro</h2><label>Name<input type="text" id="mn" maxlength="31" required value="${esc(m.name)}"></label><ul class="list">${m.steps.map((t,j)=>`<li><div>${esc(says(t))}</div><button type="button" data-e="${j}">Edit</button><button type="button" data-u="${j}" ${j?'':'disabled'} aria-label="Move step ${j+1} up">Up</button></li>`).join('')}</ul><button type="button" id="ma" ${m.steps.length>=MAXS?'disabled':''}>Add step</button><div class="row"><button type="button" id="dno">Cancel</button>${isNew?'':'<button type="button" id="ddel">Remove</button>'}<button class="go sp">Done</button></div></form>`;
+  d.innerHTML=`<form method="dialog"><h2>${isNew?'Add':'Edit'} macro</h2><label>Name<input type="text" id="mn" maxlength="31" required value="${esc(m.name)}"></label><ul class="list">${m.steps.map((t,j)=>`<li><div>${esc(says(t))}</div>${t.odd?`<button type="button" data-x="${j}">Remove</button>`:`<button type="button" data-e="${j}">Edit</button>`}<button type="button" data-u="${j}" ${j?'':'disabled'} aria-label="Move step ${j+1} up">Up</button></li>`).join('')}</ul><button type="button" id="ma" ${m.steps.length>=MAXS?'disabled':''}>Add step</button><div class="row"><button type="button" id="dno">Cancel</button>${isNew?'':'<button type="button" id="ddel">Remove</button>'}<button class="go sp">Done</button></div></form>`;
   const nm=()=>{m.name=$('mn').value;};
-  $('dno').onclick=()=>d.close();$('ma').onclick=()=>{nm();form(rec0('step'),'step','Add step',t=>{m.steps.push(t);back(m);});};
+  $('dno').onclick=()=>d.close();$('ma').onclick=()=>{nm();form(rec0('step',{fresh:true}),'step','Add step',t=>{m.steps.push(t);back(m);});};
   d.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{nm();const j=+b.dataset.e;form(clone(m.steps[j]),'step','Edit step',t=>{m.steps[j]=t;back(m);},()=>{m.steps.splice(j,1);back(m);});});
+  d.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{nm();m.steps.splice(+b.dataset.x,1);back(m);});
   d.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{nm();const j=+b.dataset.u;[m.steps[j-1],m.steps[j]]=[m.steps[j],m.steps[j-1]];back(m);});
-  if(!isNew)$('ddel').onclick=()=>{d.close();const hit=c=>!BOX(c.t)&&c.n===52&&c.val===i;act(()=>{for(let j=S().cs.length;j--;)if(hit(S().cs[j]))drop(j);put('ir',S().ir.filter(c=>!hit(c)));put('macros.'+i,{name:'',steps:[]});},'Macro and its buttons removed');};
-  d.querySelector('form').onsubmit=e=>{e.preventDefault();nm();m.name=m.name.trim();if(!m.name){$('mn').focus();return;}d.close();act(()=>put('macros.'+i,m));};
+  if(!isNew)$('ddel').onclick=()=>{d.close();const hit=c=>!BOX(c.t)&&!c.odd&&c.n===52&&c.val===i;change(()=>dev.removeControls(S().cs.filter(hit).map(c=>c.slot),S().ir.filter(hit).map(c=>c.slot),[[i,{name:'',steps:[]}]]),'Macro and its buttons removed');};
+  d.querySelector('form').onsubmit=e=>{e.preventDefault();nm();m.name=m.name.trim();if(!m.name){$('mn').focus();return;}d.close();change(()=>dev.saveMacro(i,m),'Saved');};
   if(!d.open)d.showModal();
 }
 
 /* ---------- 10. Events ---------- */
 const on=(t,f,o={})=>host.addEventListener(t,f,o),sig={signal:end.signal};
 on('click',e=>{const b=e.target.closest('[data-do]');if(b)DO[b.dataset.do](b.dataset.i,b);else if(more&&!e.target.closest('#bar')){more=false;draw();}});
-on('input',e=>{const t=e.target;if(t.type!=='range')return;begin();const a=+t.dataset.a,b=+t.dataset.b;let v=+t.value;if(t.dataset.log){v=a*(b/a)**(v/1000);v=v>=100?Math.round(v):+v.toFixed(v<20?2:1);}put(t.dataset.p,v);fillin(t);sync(t);});
+on('input',e=>{const t=e.target;if(t.type!=='range')return;if(t.dataset.lev){t.style.setProperty('--f',t.value+'%');return;}begin();const a=+t.dataset.a,b=+t.dataset.b;let v=+t.value;if(t.dataset.log){v=a*(b/a)**(v/1000);v=v>=100?Math.round(v):+v.toFixed(v<20?2:1);}put(t.dataset.p,v);fillin(t);sync(t);});
 on('focusin',e=>{if(e.target.type==='number')e.target.select?.();});
 on('focusout',()=>{if(held)setTimeout(()=>{if(held&&!pend&&!typing()){held=false;draw();}},50);});
 on('keydown',e=>{if(e.key==='Enter'&&e.target.type==='number')e.target.blur();});
 addEventListener('keydown',e=>{if($('dlg').open)return;if(e.key==='Escape'&&more){more=false;draw();}if((e.ctrlKey||e.metaKey)&&e.key==='z'&&!e.shiftKey&&!typing()){e.preventDefault();DO.undo();}},sig);
 on('change',e=>{const t=e.target;if(t.closest('dialog'))return;
-  if(t.type==='range'){commit();draw();return;}
-  if(t.id==='pgadd'){if(t.value)act(()=>put('pages',[...S().pages,+t.value]));return;}
+  if(t.id==='pgadd'){if(t.value)setPages([...S().pages,{n:+t.value}]);return;}
+  if(t.dataset.lev)return change(()=>dev.setAuxLevel(part(+t.dataset.lev),+t.value));
+  if(t.dataset.disp){const v=Math.max(+t.min||0,Math.min(+t.max||99,+t.value||0));return change(()=>dev.saveDisplay(S().pages,{...S().disp,[t.dataset.disp]:v}));}
   // A Linkwitz transform keeps its new resonance where other bands keep their gain.
   if(t.id==='type')return act(()=>{const l=clone(C(cur).bands),b=l.find(b=>'b'+b.i===sel),v=t.value;if((v==='lt')!==(b.t==='lt')){if(v==='lt')b.f=Math.min(b.f,200);b.g=v==='lt'?+Math.max(10,b.f*.6).toFixed(1):0;}b.t=v;setBands(l);});
   if(t.id==='fam')return act(()=>{const x={...C(cur).xo[+sel.slice(1)],fam:t.value};if(!ORD[x.fam].includes(x.ord))x.ord=4;put(`s.c.${cur}.xo.${sel.slice(1)}`,x);});
+  if(t.type==='range'){commit();draw();return;}
   const p=t.dataset.p;if(!p)return;let v;if(p.startsWith('link.')){const n=+p.slice(5);return act(()=>setLink(n,t.checked),t.checked?'The two channels now change together':'The two channels are separate now');}
   if(t.type==='checkbox')v=t.checked;
   else if(t.type==='number'){if(t.value===''||!isFinite(t.value))return draw();v=Math.max(+t.min,Math.min(+t.max,+t.value));}
@@ -573,7 +663,7 @@ function tick(t){if(t-last>(slow.matches?600:66)){last=t;const l=dev.levels(t/10
   if(l){qa('#main [data-m]').forEach(m=>{const d=l[m.dataset.m];m.style.width=Math.max(0,Math.min(100,(d+60)/.6))+'%';m.className=d>-1?'hot':'';});qa('#main [data-d]').forEach(n=>{const d=l[n.dataset.d];n.textContent=d<-60?'\u2212\u221e':minus(d.toFixed(1));});}
   qa('#main [data-l]').forEach(n=>n.textContent=dev.load[n.dataset.l]+' %');}raf=requestAnimationFrame(tick);}
 const typing=()=>/^(number|text|textarea)$/.test(document.activeElement?.type)&&host.contains(document.activeElement);
-if(opts.view){const d=opts.view;if(PG[d.pg]&&(d.pg!=='controls'||!dev.live))pg=d.pg;if(d.cur>=0&&d.cur<10)cur=d.cur;if(FX[d.fx])fx=d.fx;if(typeof d.sel==='string')sel=d.sel;if(Array.isArray(d.cmp))cmp=d.cmp.filter(i=>i>=0&&i<10);}
+if(opts.view){const d=opts.view;if(PG[d.pg])pg=d.pg;if(d.cur>=0&&d.cur<10)cur=d.cur;if(FX[d.fx])fx=d.fx;if(typeof d.sel==='string')sel=d.sel;if(Array.isArray(d.cmp))cmp=d.cmp.filter(i=>i>=0&&i<10);}
 draw();raf=requestAnimationFrame(tick);
 return {
   view:()=>({pg,cur,sel,cmp,fx}),toast,
