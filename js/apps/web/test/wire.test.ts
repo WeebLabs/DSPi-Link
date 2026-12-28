@@ -16,7 +16,7 @@ describe("wire", () => {
     const s = decode(block);
     expect(block.length).toBe(WIRE_BYTES);
     expect([s.vol, s.mute, s.ceil, s.source, s.s.eq]).toEqual([0, false, -20, 0, true]);
-    expect(s.s.c.slice(2, 4).map((c) => [c.name, c.src, c.on])).toEqual([["SPDIF 1 L", "L", true], ["SPDIF 1 R", "R", true]]);
+    expect(s.s.c.slice(2, 4).map((c) => [c.name, c.mix.map((m) => m.on), c.on])).toEqual([["SPDIF 1 L", [true, false], true], ["SPDIF 1 R", [false, true], true]]);
     expect(s.s.link).toEqual([true, false, false, false, false]);
     expect(s.s.fx.tube).toMatchObject({ on: false, type: 1, drive: -12, mix: 100 });
   });
@@ -42,12 +42,12 @@ describe("wire", () => {
 
   it("keeps a crossover pair in the same places when outputs are linked", () => {
     const s = decode(block);
-    s.s.c[2].hp = { fam: "lr", ord: 4, f: 80 };
-    s.s.c[2].lp = { fam: "lr", ord: 4, f: 2200 };
-    s.s.c[3].lp = { fam: "lr", ord: 4, f: 2200 };
+    const lr = (high: boolean, f: number) => ({ fam: "lr", ord: 4, high, f, on: true });
+    s.s.c[2].xo[1] = lr(true, 80);
+    s.s.c[2].xo[2] = lr(false, 2200);
+    s.s.c[3].xo[0] = lr(false, 2200);
     const base = encode(s, block), t = decode(base);
     t.s.link[1] = true;
-    t.s.c[3].hp = { ...t.s.c[2].hp };
     const next = encode(t, base);
     expect(next.slice(3824, 3888)).toEqual(next.slice(3888, 3952));
     expect(decode(next).s.link[1]).toBe(true);

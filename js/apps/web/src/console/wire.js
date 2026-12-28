@@ -31,7 +31,7 @@ const TYPE_NO = { pk: 1, ls: 2, hs: 3, lp: 4, hp: 5, no: 6, ap: 7, ap1: 8, ls1: 
 const TYPE_OF = Object.fromEntries(Object.entries(TYPE_NO).map(([k, v]) => [v, k]));
 /* Crossover types run in low-pass, high-pass pairs from 32. */
 const XO_LIST = [["lr", 2], ["lr", 4], ["lr", 6], ["lr", 8], ["bw", 1], ["bw", 2], ["bw", 3], ["bw", 4], ["bw", 5], ["bw", 6], ["bw", 7], ["bw", 8], ["be", 2], ["be", 4], ["be", 6], ["be", 8]];
-const xoNo = (x, high) => 32 + 2 * XO_LIST.findIndex(([f, o]) => f === x.fam && o === x.ord) + (high ? 1 : 0);
+const xoNo = (x) => 32 + 2 * XO_LIST.findIndex(([f, o]) => f === x.fam && o === x.ord) + (x.high ? 1 : 0);
 
 /* ---------- Fields ---------- */
 /* [command, address, offset, bytes, conversion]. The payload is the bytes as
@@ -150,7 +150,7 @@ export function utf8(text, max) {
 const devCh = (i) => (i < 2 ? i : INS + i - 2);
 
 /* The page's effects as [page key, offset, kind]: f float, u u8, b switch,
-   o output mask over pairs of a u16, p pair mask of a u8, h i8 half dB. */
+   o output mask of a u16, p pair mask of a u8, h i8 half dB. */
 const FXMAP = {
   tone: [O.tone, [["on", 0, "b"], ["m", 2, "o"], ["bass", 4, "f"], ["treble", 8, "f"], ["tilt", 12, "f"]]],
   loud: [O.loud, [["on", 0, "b"], ["treb", 1, "b"], ["m", 2, "o"], ["ref", 4, "f"], ["amt", 8, "f"]]],
@@ -179,29 +179,11 @@ function pairLink(r, p) {
   return null;
 }
 
-/* The kind of speaker, told from the output's name so it lives in the device. */
-function roleOf(name, on) {
-  if (/^sub/i.test(name)) return "Subwoofer";
-  if (/^(woof|bass|low)/i.test(name)) return "Woofer";
-  if (/^mid/i.test(name)) return "Midrange";
-  if (/^(tweet|high)/i.test(name)) return "Tweeter";
-  return on ? "Full range" : "Unused";
-}
-
-/* Which inputs an output plays. 'X' is a mix the page has no word for. */
-function mixOf(r, k) {
-  const on = [];
-  for (let i = 0; i < INS; i++) if (r.u8(O.xpoint + 64 * i + 8 * k)) on.push({ i, inv: r.u8(O.xpoint + 64 * i + 8 * k + 1) !== 0, g: r.f(O.xpoint + 64 * i + 8 * k + 4) });
-  const inv = on.length > 0 && on.every((x) => x.inv), key = on.map((x) => x.i).join();
-  let src = "X";
-  if (!on.length) src = "N";
-  else if (inv || !on.some((x) => x.inv)) {
-    if (key === "0") src = "L";
-    else if (key === "1") src = "R";
-    else if (key === "0,1" && on[0].g === on[1].g) src = "M";
-  }
-  return { src, inv, on };
-}
+/* What an output takes from the two main inputs. Other inputs are left alone. */
+const mixOf = (r, k) => [0, 1].map((i) => {
+  const o = O.xpoint + 64 * i + 8 * k;
+  return { on: r.u8(o) !== 0, inv: r.u8(o + 1) !== 0, g: r.f(o + 4) };
+});
 
 function bandsOf(r, c) {
   const out = [];
@@ -212,20 +194,13 @@ function bandsOf(r, c) {
   return out;
 }
 
-/* The slot of an output's first high-pass or low-pass, or -1. Any further ones stay as they are. */
-function xoSlot(r, k, high) {
-  for (let b = 0; b < XBANDS; b++) {
-    const o = O.xover + 64 * k + 16 * b, t = r.u8(o);
-    if (t >= 32 && t < 64 && (t & 1) === (high ? 1 : 0) && r.u8(o + 1) !== 1) return b;
-  }
-  return -1;
-}
-function xoOf(r, k, high) {
-  const b = xoSlot(r, k, high);
-  if (b < 0) return { fam: "off", ord: 4, f: 2000 };
-  const o = O.xover + 64 * k + 16 * b, [fam, ord] = XO_LIST[(r.u8(o) - 32) >> 1];
-  return { fam, ord, f: r.f(o + 4) };
-}
+/* An output's four crossover filters. */
+const xoOf = (r, k) => Array.from({ length: XBANDS }, (_, b) => {
+  const o = O.xover + 64 * k + 16 * b, t = r.u8(o);
+  if (t < 32 || t >= 64) return { fam: "off", ord: 4, high: false, f: 1000, on: true };
+  const [fam, ord] = XO_LIST[(t - 32) >> 1];
+  return { fam, ord, high: (t & 1) === 1, f: r.f(o + 4), on: r.u8(o + 1) !== 1 };
+});
 
 /**
  * The page's settings from a block.
@@ -238,11 +213,11 @@ export function decode(block) {
   for (let i = 0; i < 10; i++) {
     const d = devCh(i), k = i - 2, name = r.str(O.names + 32 * d, 32) || (k < 0 ? `Input ${"LR"[i]}` : `Output ${k + 1}`);
     if (k < 0) {
-      c.push({ name, role: "Full range", src: "LR"[i], on: true, mute: false, inv: false, gain: r.f(O.preamp + 4 * d), delay: 0, bands: bandsOf(r, d), hp: { fam: "off", ord: 4, f: 2000 }, lp: { fam: "off", ord: 4, f: 2000 } });
+      c.push({ name, on: true, mute: false, gain: r.f(O.preamp + 4 * d), delay: 0, bands: bandsOf(r, d), mix: [], xo: [] });
       continue;
     }
-    const o = O.out + 12 * k, mix = mixOf(r, k), on = r.u8(o) !== 0;
-    c.push({ name, role: roleOf(name, on), src: mix.src, on, mute: r.u8(o + 1) !== 0, inv: mix.inv, gain: r.f(o + 4), delay: r.f(o + 8), bands: bandsOf(r, d), hp: xoOf(r, k, true), lp: xoOf(r, k, false) });
+    const o = O.out + 12 * k;
+    c.push({ name, on: r.u8(o) !== 0, mute: r.u8(o + 1) !== 0, gain: r.f(o + 4), delay: r.f(o + 8), bands: bandsOf(r, d), mix: mixOf(r, k), xo: xoOf(r, k) });
   }
   const fx = {};
   for (const [name, [base, rows]] of Object.entries(FXMAP)) {
@@ -250,7 +225,7 @@ export function decode(block) {
     for (const [key, at, kind] of rows) {
       const o = base + at;
       fx[name][key] = kind === "f" ? r.f(o) : kind === "b" ? r.u8(o) !== 0 : kind === "h" ? r.i8(o) / 2 : kind === "u" ? r.u8(o)
-        : [0, 1, 2, 3].map((p) => (kind === "p" ? (r.u8(o) >> p) & 1 : (r.u16(o) >> (2 * p)) & 3) !== 0);
+        : Array.from({ length: kind === "p" ? 4 : OUTS }, (_, p) => (((kind === "p" ? r.u8(o) : r.u16(o)) >> p) & 1) !== 0);
     }
   }
   for (const [key, g] of ROUTES) fx.up[key] = 32 - Math.clz32(lowBit(r.u16(O.up + 52 + 4 * g) & 0xff));
@@ -258,7 +233,7 @@ export function decode(block) {
   return {
     vol: r.f(O.vol), mute: r.u8(O.mute) !== 0, ceil: r.f(O.master), source: r.u8(O.input),
     s: { eq: r.u8(O.bypass) === 0, link: links.map((l) => !!l), keep: links.map((l) => (l ? (l.set & l.keep & LINK_GAIN ? 1 : 0) | (l.set & l.keep & LINK_DELAY ? 2 : 0) : 0)), c, fx },
-    lim: [0, 1, 2, 3].map((p) => ({ on: r.u8(O.lim + 24 * p) !== 0, thr: r.f(O.lim + 24 * p + 4), rel: r.f(O.lim + 24 * p + 8) })),
+    lim: Array.from({ length: OUTS }, (_, k) => ({ on: r.u8(O.lim + 12 * k) !== 0, thr: r.f(O.lim + 12 * k + 4), rel: r.f(O.lim + 12 * k + 8) })),
   };
 }
 const lowBit = (v) => v & -v;
@@ -324,9 +299,15 @@ export function encode(s, base) {
       f(o + 8, c.delay);
       f(O.delays + 4 * d, c.delay);
     }
-    if (diff(c.hp, w.hp)) setXo(k, true, c.hp);
-    if (diff(c.lp, w.lp)) setXo(k, false, c.lp);
-    if (c.src !== w.src || c.inv !== w.inv) setMix(k, c);
+    c.xo.forEach((x, n) => {
+      if (diff(x, w.xo[n])) setXo(O.xover + 64 * k + 16 * n, x);
+    });
+    c.mix.forEach((x, n) => {
+      const at = O.xpoint + 64 * n + 8 * k, z = w.mix[n];
+      if (x.on !== z.on) b[at] = x.on ? 1 : 0;
+      if (x.inv !== z.inv) b[at + 1] = x.inv ? 1 : 0;
+      if (x.g !== z.g) f(at + 4, x.g);
+    });
   });
 
   // Linked channels hold the same bands in the same places, or a later change
@@ -364,29 +345,12 @@ export function encode(s, base) {
     f(o + 4, 1000);
     f(o + 8, 0.707);
   }
-  function setXo(k, high, x) {
-    const at = (n) => O.xover + 64 * k + 16 * n;
-    let n = xoSlot(r, k, high);
-    if (x.fam === "off") {
-      if (n >= 0) flat(at(n));
-      return;
-    }
-    if (n < 0) n = [0, 1, 2, 3].find((j) => b[at(j)] === 0) ?? [0, 1, 2, 3].find((j) => b[at(j) + 1] === 1) ?? 0;
-    flat(at(n));
-    b[at(n)] = xoNo(x, high);
-    f(at(n) + 4, x.f);
-  }
-  function setMix(k, c) {
-    const at = (i) => O.xpoint + 64 * i + 8 * k;
-    if (c.src !== mixOf(r, k).src && c.src !== "X") {
-      const want = { L: [0], R: [1], M: [0, 1], N: [] }[c.src];
-      for (let i = 0; i < INS; i++) {
-        const on = want.includes(i);
-        if (on) f(at(i) + 4, c.src === "M" ? -6 : 0); // two like signals add up to 6 dB more
-        b[at(i)] = on ? 1 : 0;
-      }
-    }
-    for (let i = 0; i < INS; i++) if (b[at(i)]) b[at(i) + 1] = c.inv ? 1 : 0;
+  function setXo(o, x) {
+    flat(o);
+    if (x.fam === "off") return;
+    b[o] = xoNo(x);
+    b[o + 1] = x.on ? 0 : 1;
+    f(o + 4, x.f);
   }
 
   for (const [name, [at, rows]] of Object.entries(FXMAP)) {
@@ -400,7 +364,7 @@ export function encode(s, base) {
       else if (kind === "h") v.setInt8(o, Math.round(x * 2));
       else x.forEach((on, p) => {
         if (on === w[key][p]) return;
-        const bits = kind === "p" ? 1 << p : 3 << (2 * p), old = kind === "p" ? b[o] : r.u16(o), now = on ? old | bits : old & ~bits;
+        const bits = 1 << p, old = kind === "p" ? b[o] : r.u16(o), now = on ? old | bits : old & ~bits;
         if (kind === "p") b[o] = now;
         else u16(o, now);
       });
@@ -408,14 +372,11 @@ export function encode(s, base) {
   }
   for (const [key, g] of ROUTES) if (s.s.fx.up[key] !== was.s.fx.up[key]) u16(O.up + 52 + 4 * g, s.s.fx.up[key] ? 1 << (s.s.fx.up[key] - 1) : 0);
 
-  s.lim.forEach((l, p) => {
-    const w = was.lim[p];
-    for (const k of [2 * p, 2 * p + 1]) {
-      const o = O.lim + 12 * k;
-      if (l.on !== w.on) b[o] = l.on ? 1 : 0;
-      if (l.thr !== w.thr) f(o + 4, l.thr);
-      if (l.rel !== w.rel) f(o + 8, l.rel);
-    }
+  s.lim.forEach((l, k) => {
+    const w = was.lim[k], o = O.lim + 12 * k;
+    if (l.on !== w.on) b[o] = l.on ? 1 : 0;
+    if (l.thr !== w.thr) f(o + 4, l.thr);
+    if (l.rel !== w.rel) f(o + 8, l.rel);
   });
   return b;
 }

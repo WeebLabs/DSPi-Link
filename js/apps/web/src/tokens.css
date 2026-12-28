@@ -4,16 +4,16 @@
    the setup page loads nothing it does not need. */
 
 :root {
-  --bg: #faf7fa;
+  --bg: #f3f6f5;
   --surface: #ffffff;
-  --surface-2: #f0e6f2;
-  --line: #e2d6e5;
-  --text: #24122a;
-  --dim: #6d5a72;
-  --accent: #6b2f78;
+  --surface-2: #e6ecea;
+  --line: #d3dcda;
+  --text: #16211f;
+  --dim: #52645f;
+  --accent: #3f6212;
   --accent-text: #ffffff;
   /* A solid ring, at least 3:1 against every surface (WCAG 1.4.11). */
-  --focus: #b9331a;
+  --focus: #3f6212;
   --good: #15803d;
   --good-soft: #e7f6ec;
   --warn: #a15c07;
@@ -27,15 +27,15 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #160d18;
-    --surface: #231626;
-    --surface-2: #2c1b30;
-    --line: #46314b;
-    --text: #f6eef7;
-    --dim: #b9a6be;
-    --accent: #ff8a70;
-    --accent-text: #2a0d08;
-    --focus: #ff8a70;
+    --bg: #0f1417;
+    --surface: #192125;
+    --surface-2: #243036;
+    --line: #2e3b41;
+    --text: #edf3f1;
+    --dim: #9db0b4;
+    --accent: #c0e878;
+    --accent-text: #18210a;
+    --focus: #c0e878;
     --good: #4ade80;
     --good-soft: #13261a;
     --warn: #f5b950;

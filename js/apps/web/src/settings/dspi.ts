@@ -16,9 +16,9 @@ const RECOMMENDED_MIN_BAUD = 921600;
 /** The speed the pages recommend (bridge spec 5). */
 const RECOMMENDED_BAUD = 1000000;
 
-/** The DSPi's own UART pins, as DSPi Console sets them by default (bridge spec 5). */
-const DSPI_TX_PIN = 16;
-const DSPI_RX_PIN = 17;
+/** The DSPi's UART pins on this main board. Stock boards use 16 and 17. */
+const DSPI_TX_PIN = 12;
+const DSPI_RX_PIN = 13;
 
 /**
  * Draws the DSPi connection section from the state.

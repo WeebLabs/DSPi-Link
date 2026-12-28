@@ -73,7 +73,7 @@ export class LiveDevice {
     if (!block) throw say("The DSPi didn't send its settings. Check the wiring and try again.");
     if (block[0] !== WIRE_VERSION || block.length !== WIRE_BYTES || block[1] !== 1) throw say(`This page was made for DSPi 1.1.7 beta 4 on an RP2350. This device's settings are in another format (${block[0]}), so nothing was changed.`);
     this.known = block;
-    this.state = { v: 3, name: this.device.name, presets: Array(PRESETS).fill(null), preset: 0, cs: [], macros: [], ir: [], pages: [], sources: [] };
+    this.state = { v: 4, name: this.device.name, presets: Array(PRESETS).fill(null), preset: 0, cs: [], macros: [], ir: [], pages: [], sources: [] };
     this.take(block);
     await this.readLists();
     const { bRequest, wIndex } = commandAddress(ID.levels);
@@ -327,6 +327,10 @@ export class LiveDevice {
     await this.sent();
     await this.act(ID.save, slot);
     if (name && name !== this.state.presets[slot]?.name) await this.act(ID.presetName, slot, utf8(name, 31));
+    this.readListsSoon();
+  }
+  async presetName(slot, name) {
+    await this.act(ID.presetName, slot, utf8(name, 31));
     this.readListsSoon();
   }
   /** Loads a slot. The device then says its settings changed, which reads them again. */
